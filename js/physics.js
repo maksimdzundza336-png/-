@@ -1,0 +1,225 @@
+import {
+  TAU,
+  abs,
+  atan,
+  atan2,
+  bell,
+  clamp,
+  cos,
+  damp,
+  ease,
+  floor,
+  g,
+  lerp,
+  max,
+  min,
+  mod,
+  move,
+  pow,
+  profile,
+  sin,
+  sqr,
+  sqrt,
+} from './core.js';
+import { prefs, config } from './career.js';
+import { routeAt } from './road.js';
+import { audioMix } from './audio.js';
+import { car, raceTime, wetness, storm, visibleView, mode, controls, keyOn, lookBack } from './main.js';
+
+export function shiftGear(dir, manual = false) {
+  if (!car || mode !== 'drive') return;
+  const c = config(),
+    n = car.gear + dir;
+  if (n < 0 || n >= c.gears.length || car.shift > 0 || (manual && !prefs.manual)) return;
+  const estimate = (car.u * c.gears[n] * c.fd * 60) / (TAU * c.r);
+  if (dir < 0 && estimate > c.limit * 0.996) return;
+  const hot = dir > 0 && car.rpm > c.red * 0.85;
+  car.shiftTime = dir > 0 ? (c.id === 11 ? 0.083 : 0.122) : 0.154;
+  car.shift = car.shiftTime;
+  car.gear = n;
+  car.lastShift = raceTime;
+  if (dir < 0) car.rpm = lerp(car.rpm, estimate, 0.57);
+  if (hot) {
+    car.flame = 0.143;
+    car.kick = 0.84;
+    car.shock = 0.406;
+    audioMix.pop(0.87);
+    if (c.boost) audioMix.dump(car.spool * 0.66);
+  }
+}
+function powertrain(h, c) {
+  const p = car,
+    n = c.gears[p.gear],
+    revs = (p.u * c.fd * 60) / (TAU * c.r),
+    mechanical = revs * n;
+  p.shift = max(0, p.shift - h);
+  p.cut = max(0, p.cut - h);
+  const launch = lerp(1, 0, ease(2, 11, p.u));
+  const demand = controls.gas * (1 - controls.brake);
+  const lift = demand < p.throttle - 0.57 && p.throttle > 0.53 && p.overrun <= 0;
+  if (lift) {
+    if (c.boost && p.spool > 0.29) audioMix.dump(p.spool);
+    if (p.rpm > c.limit * 0.577) {
+      p.overrun = 0.393;
+      audioMix.pop(c.style === 3 ? 0.93 : 0.56);
+      p.flame = 0.094;
+    }
+  }
+  if (p.overrun > 0) {
+    p.overrun -= h;
+    if (p.overrun < 0.256 && p.overrun >= 0.256 - h && p.rpm > c.limit * 0.653) {
+      p.flame = 0.107;
+      audioMix.pop(0.47);
+    }
+    if (p.overrun < 0.091 && p.overrun >= 0.091 - h && c.style === 3) {
+      p.flame = 0.063;
+      audioMix.pop(0.69);
+    }
+  }
+  p.throttle = damp(p.throttle, demand, demand ? 12.8 : 20, h);
+  p.brake = damp(p.brake, controls.brake, controls.brake ? 16 : 12, h);
+  p.hand = damp(p.hand, controls.ebrake, 15, h);
+  const targetRPM = max(c.idle + launch * p.throttle * (c.boost ? 2420 : 3610), mechanical) * (1 + 0.136 * p.driveSlip);
+  p.rpm = damp(p.rpm, targetRPM, 23, h);
+  if (p.rpm >= c.limit && p.cut <= 0) {
+    p.cut = 0.085;
+    p.rpm = c.limit * 0.966;
+  }
+  p.rpm = clamp(p.rpm, c.idle * 0.89, c.limit);
+  if (!prefs.manual && p.shift <= 0 && raceTime - p.lastShift > 0.235) {
+    let rpmN = p.gear < c.gears.length - 1 ? c.gears[p.gear + 1] * revs : 100000;
+    if (mechanical > lerp(3610, c.red, p.throttle) && rpmN > c.idle * 1.46 && p.throttle > 0.083) shiftGear(1);
+    else if (
+      p.gear > 0 &&
+      c.gears[p.gear - 1] * revs < lerp(c.limit * 0.66, c.limit * 0.902, p.throttle) &&
+      (mechanical < lerp(1510, c.limit * 0.5, p.throttle) || (p.brake > 0.3 && mechanical < 0.464 * c.red))
+    )
+      shiftGear(-1);
+  }
+  const spoolAim = c.boost ? p.throttle * (0.226 + 0.774 * ease(c.idle, 3450, p.rpm)) : 0;
+  p.spool = damp(p.spool, spoolAim, spoolAim > p.spool ? 3.82 + c.turbo * 0.59 : 6.41, h);
+  p.boost = p.spool * c.boost;
+  // Added induction on a naturally aspirated engine must retain its off-boost torque.
+  const boostPart = 1 - 0.368 * clamp((c.boost - 0.13 * c.turbo) / 0.8) * (1 - p.spool);
+  const mid = 1 + 0.021 * c.turbo * bell((p.rpm - 3700) / 1900);
+  const shaft = (mid * p.throttle * boostPart * profile(c.curve, p.rpm) * c.nm * n * c.fd * 0.916) / c.r;
+  const engineBrake = (1 - p.throttle) * c.mass * (0.12 + 0.62 * sqr(p.rpm / c.limit)) * ease(1, 7, p.u);
+  return shaft * (p.shift > 0 ? 0.133 : p.cut > 0 ? 0 : 1) - engineBrake;
+}
+function tireSlip(alpha, vertical, mu, rigidity) {
+  const x = alpha * rigidity;
+  return mu * vertical * sin(1.47 * atan(x - 0.145 * (x - atan(x))));
+}
+export function motionStep(h, roadGrip, underground) {
+  const p = car,
+    c = config(),
+    m = c.mass,
+    U = p.u,
+    tc = prefs.tc;
+  const path = routeAt(p.s, p.path);
+  const forward = powertrain(h, c);
+  const down = c.id === 11 ? 0.59 : 0.174,
+    Fz = m * g + down * U * U;
+  const fn = clamp(Fz * c.weight - (m * p.ax * 0.488) / c.wb, Fz * 0.23, Fz * 0.728),
+    rn = Fz - fn;
+  const lf = c.wb * (1 - c.weight),
+    lr = c.wb * c.weight;
+  const mu = c.mu * (roadGrip + (1 - roadGrip) * c.grip * 0.098) * (1 - 0.047 * min(1, abs(p.ay) / g));
+  // Speed-sensitive steering rack + heading hold on release. No lane coordinates are sampled.
+  const stick = controls.steer;
+  p.wheel = move(
+    p.wheel,
+    stick,
+    h * (stick === 0 ? 8.53 : stick * p.wheel < 0 ? 10.87 : lerp(7.72, 5.85, ease(17, 81, U))),
+  );
+  const rack = (0.512 * (1 + 0.878 * ease(30, 88, U))) / (1 + 0.00439 * U * U);
+  const input = p.wheel * (0.63 + 0.37 * sqr(p.wheel));
+  const yaw0 = path.curve * U,
+    autoReturn = 1 - pow(abs(input), 0.58),
+    angle = atan2(p.v, max(U, 4));
+  const yawSlip = (U * U * path.curve + g * path.bank) / ((mu * Fz) / m);
+  const roadSlip = clamp(yawSlip, -0.9, 0.9);
+  const alphaEq = Math.tan(Math.asin(roadSlip) / 1.47) / 14.865;
+  const angle0 = path.curve * lr - alphaEq;
+  const counter = clamp((angle - angle0) * (tc === 0 ? 0.464 : 0.39), -0.24, 0.24);
+  const correction = clamp(
+    (p.psi + angle) * max(0.423, 15.52 / max(9, U)) + (p.yaw - yaw0) * 0.043,
+    -rack * 1.52,
+    rack * 1.52,
+  );
+  const base = path.curve * c.wb + alphaEq * (14.865 / (12.57 * c.steer) - 1);
+  const delta = base + input * rack - correction * (0.212 + 0.941 * autoReturn) * (1 - p.hand * 0.72) + counter;
+  p.delta = damp(p.delta, clamp(delta, -0.61, 0.61), lerp(18, 26, ease(20, 75, U)), h);
+  const low = ease(0.73, 5.71, U),
+    v = max(3.7, U);
+  p.af = p.delta - atan((p.v + lf * p.yaw) / v);
+  p.ar = -atan((p.v - lr * p.yaw) / v);
+  const brake = p.brake * Fz * (1.377 + 0.066 * c.brakes);
+  const bite = (1 + 0.036 * c.brakes) * (1 - 0.12 * p.heat);
+  const absF = fn * mu * 0.972 * bite,
+    absR = rn * mu * 0.963 * bite;
+  const brakeShare = clamp(fn / Fz + 0.036, 0.54, 0.777);
+  let front = forward * c.bias - brake * brakeShare,
+    rear = forward * (1 - c.bias) - brake * (1 - brakeShare) - p.hand * rn * 1.36;
+  const ratioF = front / (fn * mu),
+    ratioR = rear / (rn * mu);
+  p.abs = p.brake > 0.37 && (front < -absF || rear < -absR) && U > 4;
+  const tcLimit = [0.923, 0.984, 1][tc];
+  const spin = max(0, ratioR - tcLimit, ratioF - tcLimit);
+  p.tc = tc < 2 && forward > 0 && (spin > 0.022 || abs(p.ar) > 0.104);
+  p.driveSlip = damp(p.driveSlip, clamp(spin * (tc === 2 ? 0.843 : tc === 1 ? 0.274 : 0.086)), 8, h);
+  const reserve = tc !== 2 && p.throttle > 0.1 ? 1 - 0.49 * ease(0.01, 0.116, max(abs(p.af), abs(p.ar))) : 1;
+  front = clamp(front, -absF, fn * mu * tcLimit * reserve);
+  rear = clamp(rear, -absR, rn * mu * tcLimit * reserve) * (1 - (tc === 2 ? 0.206 : 0) * p.driveSlip);
+  const fx = front / (fn * mu),
+    rx = rear / (rn * mu);
+  let fLat = tireSlip(p.af, fn, mu, 12.57 * c.steer) * sqrt(max(0.126, 1 - fx * fx * 0.921));
+  let rLat =
+    tireSlip(p.ar, rn, mu, 14.865) *
+    sqrt(max(0.091, 1 - rx * rx * 0.936)) *
+    (1 - 0.889 * p.hand) *
+    (1 - 0.499 * p.driveSlip);
+  const diff = p.yaw - yaw0;
+  let yawAcc = (fLat * lf - rLat * lr) / (m * sqr(c.wb * 0.442));
+  yawAcc -= diff * (0.657 + ease(15, 66, U) * 1.46);
+  if (tc < 2 && p.hand < 0.13) {
+    yawAcc += clamp((angle - angle0) * (tc === 0 ? 7.55 : 3.79) - diff * abs(angle) * 7.461, -0.93, 0.93);
+  }
+  const air = 0.5 * 1.218 * c.cd * sqr(U) * (1 - 0.293 * p.draft);
+  const drag = air + m * g * (0.0128 + 0.003 * wetness) * ease(0.01, 1.55, U) + path.slope * m * g;
+  let ax = (front + rear - drag - fLat * sin(p.delta)) / m + p.v * p.yaw;
+  let ay = (fLat * cos(p.delta) + rLat) / m - path.bank * g;
+  const realYaw = (U * Math.tan(p.delta)) / c.wb;
+  p.yaw = lerp(realYaw, clamp(p.yaw + yawAcc * h, -1.86, 1.86), low);
+  p.v = lerp(realYaw * lr, p.v + (ay - p.yaw * U) * h, low);
+  p.v = clamp(p.v, -max(1.23, 0.4 * U), max(1.23, 0.4 * U));
+  p.u = clamp(p.u + ax * h, 0, 113 + 1.2 * c.ecu);
+  if (p.u < 0.08 && p.throttle < 0.029) p.u = 0;
+  p.ax = damp(p.ax, ax, 12, h);
+  p.ay = damp(p.ay, lerp(realYaw * U, ay, low), 14, h);
+  p.ds = ((p.u * cos(p.psi) - p.v * sin(p.psi)) * path.cos) / max(0.84, 1 - p.x * path.curve);
+  p.dx = p.u * sin(p.psi) + p.v * cos(p.psi);
+  p.psi = clamp(p.psi + (p.yaw - (path.curve * p.ds) / path.cos) * h, -1.19, 1.19);
+  p.x += p.dx * h;
+  p.s += p.ds * h;
+  p.spin = mod(p.spin + (p.u / c.r) * h * (1 + p.driveSlip * 0.26), TAU);
+  p.slip = max(abs(p.af), abs(p.ar), 0.262 * p.driveSlip, 0.31 * p.hand) * low;
+  p.heat = clamp(p.heat + h * (0.65 * p.brake * ease(57.5, 69, U) - 0.088 - 0.021 * c.brakes));
+  p.hi = p.beamUntil > raceTime || keyOn('KeyF');
+  p.flame = max(0, p.flame - h);
+  p.shock = max(0, p.shock - h * 2.83);
+  p.kick = damp(p.kick, 0, 13, h);
+  // Damped heave, pitch and roll modes. Body angles are separate from unsprung hubs.
+  const rough = (0.0025 * sin(p.s * 2.516) + 0.0016 * sin(p.s * 4.722)) * (0.31 + wetness * 0.6) * ease(1, 19, U);
+  p.hv += h * ((rough - 0.0014 * down * sqr(U) * 0.01 - p.heave) * 168 - 18 * p.hv);
+  p.heave += p.hv * h;
+  p.pv += h * ((clamp(p.ax * 0.0033, -0.043, 0.029) - p.pitch) * 117 - 15 * p.pv);
+  p.pitch += p.pv * h;
+  p.rv += h * ((clamp(p.ay * 0.00461, -0.055, 0.055) - p.roll) * 95 - 11.52 * p.rv);
+  p.roll += p.rv * h;
+  if ((wetness > 0.05 && underground < 0.9) || mod(p.wiper, 1) > 0.012) {
+    const before = floor(p.wiper * 2);
+    p.wiper += h * (0.763 + 0.516 * storm + U * 0.0019);
+    if (before !== floor(p.wiper * 2) && visibleView === 2 && !lookBack) audioMix.wipe();
+  } else p.wiper = 0;
+}

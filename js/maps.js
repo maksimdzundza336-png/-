@@ -1,0 +1,1758 @@
+import { weather } from './weather.js';
+import { wetGLSL, wetParams, parkingWall } from './garage.js';
+import { config, prefs } from './career.js';
+import { audioMix } from './audio.js';
+import {
+  T,
+  TAU,
+  PI,
+  abs,
+  sin,
+  cos,
+  pow,
+  floor,
+  min,
+  max,
+  hypot,
+  clamp,
+  mod,
+  sqr,
+  smooth,
+  ease,
+  lerp,
+  V,
+  C,
+  range,
+  randomSeed,
+  texCache,
+  makeTex,
+  cached,
+  textCenter,
+  grid,
+  shader,
+  vWorld,
+  geometry,
+  mesh,
+  group,
+  sheet,
+  lit,
+  halo,
+  glowTex,
+  uniforms,
+  dropGroup,
+} from './core.js';
+import {
+  car,
+  scene,
+  sky,
+  model,
+  world,
+  lights,
+  renderer,
+  film,
+  cam,
+  visibleView,
+  flow,
+  raceTime,
+  elapsed,
+  wetness,
+  dusk,
+  storm,
+  underground,
+} from './main.js';
+
+import { period, underpasses, rightEdge, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
+/* ── SKY ── */
+// Tileable value noise. Pack asphalt aggregate, two slope channels and a water-depth field.
+function surfMaps() {
+  if (texCache.roadmaps) return texCache.roadmaps;
+  const n = 1024,
+    rand = randomSeed(371160),
+    h = new Float32Array(n * n),
+    wet = new Float32Array(n * n);
+  const octave = (f, amp, target) => {
+    const a = Float32Array.from({ length: f * f }, () => rand() - 0.5),
+      k = f / n;
+    for (let y = 0, p = 0; y < n; y++) {
+      const a0 = ((y * k) | 0) * f,
+        a1 = (a0 + f) % (f * f),
+        v = smooth(y * k - ((y * k) | 0));
+      for (let x = 0; x < n; x++, p++) {
+        const i = (x * k) | 0,
+          j = (i + 1) % f,
+          u = smooth(x * k - i);
+        target[p] += amp * lerp(lerp(a[a0 + i], a[a0 + j], u), lerp(a[a1 + i], a[a1 + j], u), v);
+      }
+    }
+  };
+  for (let f = 4; f <= 1024; f *= 2) octave(f, 0.47 * pow(f / 4, -0.37), wet);
+  for (let f = 8; f <= 1024; f *= 2) octave(f, 0.19 * pow(f / 16, -0.09), h);
+  for (let i = 0; i < n * n; i++) h[i] += pow(rand(), 5) * 0.17 - 0.06;
+  const albedo = new Uint8ClampedArray(n * n * 4),
+    normal = new Uint8ClampedArray(n * n * 4),
+    mask = new Uint8ClampedArray(n * n * 4);
+  for (let y = 0, i = 0; y < n; y++)
+    for (let x = 0; x < n; x++, i++) {
+      const k = i * 4,
+        j = n - 1,
+        val = h[i],
+        l = (val + 0.465) * 255;
+      albedo[k] = l;
+      albedo[k + 1] = l;
+      albedo[k + 2] = l + 4;
+      albedo[k + 3] = 255;
+      normal[k] = 128 + (h[y * n + ((x + 1) & j)] - h[y * n + ((x - 1) & j)]) * 235;
+      normal[k + 1] = 128 + (h[((y + 1) & j) * n + x] - h[((y - 1) & j) * n + x]) * 235;
+      normal[k + 2] = 246;
+      normal[k + 3] = 255;
+      mask[k] = 255 * (wet[i] + 0.466);
+      mask[k + 1] = 255 * lerp(0.45, 0.05, ease(0.476, 0.635, wet[i] + 0.466));
+      mask[k + 2] = rand() * 255;
+      mask[k + 3] = 255;
+    }
+  const toTex = (arr) => makeTex(n, n, (a) => a.putImageData(new ImageData(arr, n, n), 0, 0), false, true);
+  const maps = { albedo: toTex(albedo), slopes: toTex(normal), depth: toTex(mask) };
+  for (let t of Object.values(maps)) t.anisotropy = 6;
+  texCache.roadmaps = maps;
+  return maps;
+}
+// Horizon atlas with three scales of offices, apartments and harbor facilities.
+function tokyo() {
+  return cached('metropolis', () =>
+    makeTex(
+      8192,
+      768,
+      (p, W, H) => {
+        const rand = randomSeed(814);
+        let y0 = 626;
+        const point = (x, y, r, k) => {
+          const grad = p.createRadialGradient(x, y, 0, x, y, r);
+          grad.addColorStop(0, k);
+          grad.addColorStop(0.095, k);
+          grad.addColorStop(0.33, k + '85');
+          grad.addColorStop(1, k + '00');
+          p.fillStyle = grad;
+          p.fillRect(x - r, y - r, r * 2, r * 2);
+        };
+        const row = (cx, cy, w, space, r, k) => {
+          p.fillStyle = k;
+          for (let x = cx; x < cx + w; x += space) if (rand() > 0.28) p.fillRect(x, cy, r, 1.4);
+        };
+        function building(x, y, bw, bh, l) {
+          const t = y - bh,
+            roof = floor(rand() * 5),
+            apart = rand() < 0.28,
+            skin = rand(),
+            side = 0.12 + 0.26 * rand();
+          const shade = 7 + floor(rand() * 6) + l * 7;
+          let grad = p.createLinearGradient(x, t, x, y);
+          grad.addColorStop(0, 'rgb(' + shade + ',' + (shade + 8 + l * 4) + ',' + (shade + 17 + l * 7) + ')');
+          grad.addColorStop(1, 'rgb(' + (shade + 6) + ',' + (shade + 17) + ',' + (shade + 33) + ')');
+          p.fillStyle = grad;
+          p.fillRect(x, t, bw, bh + 44);
+          p.fillRect(x + bw * 0.147, t - roof, bw * 0.54, roof);
+          if (rand() < 0.42) p.fillRect(x + bw * 0.771, t - 3, bw * 0.114, 4);
+          p.fillStyle = '#03091277';
+          p.fillRect(x, t, bw * side, bh + 28);
+          const ww = 1 + rand() * 2.23,
+            vh = l === 2 ? 3 : 4 + rand() * 2.7,
+            fh = rand() * 1.5 + 0.8;
+          const colors = [
+            '#7196ad',
+            '#d2ba93',
+            '#7594ad',
+            '#8abcd2',
+            '#609aaa',
+            '#93adb5',
+            '#bdd5d8',
+            '#8c989a',
+            '#f5bf7e',
+          ];
+          const theme = rand() < 0.24 ? 7 : floor(rand() * colors.length);
+          const power = 0.026 + 0.62 * pow(rand(), 1.7);
+          for (let yy = t + 4; yy < y - 1; yy += vh) {
+            const on = rand() < power,
+              bright = rand() < 0.034;
+            if (apart && !on && yy < t + 12) continue;
+            if (!apart && skin < 0.48) {
+              p.fillStyle = '#5b718627';
+              p.fillRect(x + 0.5, yy - 1, bw - 1, 0.81);
+            }
+            for (let xx = x + 1; xx < x + bw - 1.1; xx += ww + 1.6) {
+              const z = rand();
+              if (z < (apart ? 0.52 : 0.38) && !on) continue;
+              p.globalAlpha = clamp(
+                (0.15 + rand() * 0.64) *
+                  (on || bright ? 1.49 : 0.55) *
+                  (l === 0 ? 1 : 0.77) *
+                  (xx < x + bw * side ? 0.65 : 1),
+              );
+              const color = bright ? '#e5f6ff' : colors[rand() < 0.74 ? theme : floor(rand() * colors.length)];
+              p.fillStyle = color;
+              if (on || z > 0.87) p.fillRect(xx, yy, min(ww, x + bw - xx), fh);
+              else {
+                p.globalAlpha *= 0.43;
+                p.fillRect(xx, yy, min(ww, x + bw - xx), fh * 0.77);
+              }
+              p.globalAlpha = 1;
+            }
+            if (bright && l !== 2) row(x + 1, yy, bw - 2, 2.7, 1.8, '#b3d0d8');
+            if (apart && rand() < 0.54) {
+              p.fillStyle = '#071322';
+              p.fillRect(x, yy + fh, bw, 0.7);
+            }
+          }
+          if (l !== 2 && bh > 48) {
+            if (rand() < 0.62) {
+              p.fillStyle = '#0e2136';
+              p.fillRect(x + bw * 0.32, t - 8 - roof, 0.97, 9);
+              point(x + bw * 0.32, t - 9 - roof, 3.66, '#fa3833');
+            }
+            for (let k of [0.013, 0.92]) if (rand() < 0.713) point(x + bw * k, t, rand() * 3 + 3, '#fc392b');
+            if (rand() < 0.18) {
+              p.fillStyle = rand() < 0.31 ? '#ff8458' : '#b8d5f7';
+              p.fillRect(x + 1, t + 2, bw - 2, 1.65);
+            }
+            if (rand() < 0.38) {
+              const type = rand() > 0.42,
+                sy = 5 + rand() * 7;
+              p.fillStyle = type ? '#bb3534' : '#aac4cd';
+              p.fillRect(x + bw * 0.164, t - sy - 1, bw * 0.59, sy + 2);
+              textCenter(
+                p,
+                ['芝浦', '首都', '品川', '東京', '湾岸'][~~(rand() * 5)],
+                x + bw * 0.46,
+                t - sy * 0.48,
+                sy * 0.8,
+                'JP',
+                type ? '#fff3c5' : '#3c555a',
+              );
+            }
+          }
+        }
+        p.fillStyle = '#182b40';
+        p.fillRect(0, y0 - 11, W, H - y0 + 11);
+        for (let l = 2; l >= 0; l--) {
+          for (let x = -1; x < W;) {
+            const w = 6 + (2 - l) * 3 + rand() * (31 - l * 3);
+            const cluster = 0.45 + 0.41 * sqr(sin(x * 0.0051)) + 0.29 * sin(x * 0.028);
+            const bh =
+              21 +
+              (l === 2 ? 75 : l === 1 ? 136 : 101) * (pow(rand(), 2.45) * cluster * (0.7 + 0.7 * rand())) +
+              rand() * 15;
+            building(x, y0 - 9 * l, w, bh, l);
+            x += w * (0.66 + 0.61 * rand());
+          }
+          p.fillStyle = 'rgba(42,72,99,.13)';
+          p.fillRect(0, y0 - 68, W, 84);
+        }
+        for (let k = 0; k < 3700; k++) {
+          let x = rand() * W,
+            y = y0 - rand() * 24;
+          const col = ['#ffae68', '#f6dbc7', '#fff3c8', '#b9deff', '#e54d31', '#82d0d4'][floor(rand() * 6)];
+          point(x, y, rand() * 5 + 1, col);
+        }
+      },
+      true,
+    ),
+  );
+}
+function towerTexture() {
+  return cached('tower', () =>
+    makeTex(
+      512,
+      1152,
+      (p) => {
+        const rand = randomSeed(1001),
+          cx = 256;
+        const line = (ax, ay, bx, by, w, color) => {
+          p.strokeStyle = color;
+          p.lineWidth = w;
+          p.beginPath();
+          p.moveTo(ax, ay);
+          p.lineTo(bx, by);
+          p.stroke();
+        };
+        p.lineJoin = 'round';
+        p.shadowColor = '#ff5018';
+        p.shadowBlur = 7;
+        const width = (y) => 19 + 0.035 * (y - 361) + 180 * pow(clamp((y - 380) / 760), 3.1);
+        for (let k = 0; k < 35; k++) {
+          const y0 = 346 + k * 23,
+            y1 = y0 + 23;
+          const r = width(y0),
+            r1 = width(y1);
+          const c = k > 29 ? '#ee772b' : k % 7 === 0 ? '#ffa359' : '#fc6427';
+          line(cx - r, y0, cx + r, y0, 3, c);
+          for (let s of [-1, 1]) {
+            line(cx + r * s, y0, cx + r1 * s, y1, 7, '#f35018');
+            line(cx + r * s, y0, cx + r1 * s, y1, 3, '#ffc16a');
+            line(cx + r * s, y0, cx + r1 * 0.58 * s, y1, 2.5, c);
+            line(cx + r * 0.58 * s, y0, cx + r1 * s, y1, 2.3, c);
+            line(cx + r * 0.58 * s, y0, cx + r1 * 0.58 * s, y1, 3.5, '#ff994e');
+            if (k < 28) line(cx + r * 0.6 * s, y0, cx - r1 * 0.6 * s, y1, 2.4, c);
+            else line(cx + r * 0.6 * s, y0, cx + r1 * 0.35 * s, y1, 2.4, c);
+          }
+        }
+        for (let y = 0; y < 320; y += 14) {
+          const w = 2 + Math.pow(y / 320, 1.7) * 14;
+          p.fillStyle = floor(y / 44) % 2 === 0 ? '#ff6237' : '#e8e6dc';
+          p.fillRect(cx - w, y, w * 2, 14);
+        }
+        for (let [y, w, h] of [
+          [304, 42, 48],
+          [652, 88, 67],
+        ]) {
+          p.fillStyle = '#ffab53';
+          p.fillRect(cx - w, y, w * 2, h);
+          p.shadowBlur = 0;
+          for (let k = 0; k < 2; k++) {
+            p.fillStyle = '#451f17';
+            p.fillRect(cx - w, y + 8 + k * h * 0.43, w * 2, h * 0.235);
+            for (let x = cx - w; x < cx + w - 2; x += 5) {
+              p.fillStyle = rand() > 0.4 ? '#ffd991' : '#ffae59';
+              p.fillRect(x, y + 11 + k * h * 0.43, 3, h * 0.115);
+            }
+          }
+          p.shadowBlur = 15;
+          p.fillStyle = '#ff5c2c';
+          p.fillRect(cx - w - 4, y - 4, w * 2 + 8, 6);
+        }
+        p.fillStyle = '#ff3414';
+        p.shadowBlur = 16;
+        for (let y of [20, 164, 293, 492, 645, 810]) p.fillRect(cx - 5, y, 10, 11);
+      },
+      true,
+    ),
+  );
+}
+function makeSky() {
+  const mat = shader(
+    vWorld,
+    `varying vec3 wp;varying vec2 tx;
+ uniform sampler2D cities;uniform sampler2D clouds;
+ uniform float dusk,storm,time,studio,lightning,day,mist,twilight,region;
+ void main(){
+ vec3 d=normalize(wp-cameraPosition);float y=d.y/max(.01,length(d.xz));
+ float a=atan(d.z,d.x)*.15915494+.5;
+ vec2 wind=vec2(time*.001,0.);
+ vec2 p=d.xz/(max(y,.0)*1.65+.062)*.103;
+ float noise=texture2D(clouds,p+wind).r*.62+texture2D(clouds,p*1.84-wind).r*.27+texture2D(clouds,p*3.73).r*.11;
+ float halo=exp(-abs(y)*8.);
+ vec3 cloudCol=mix(vec3(.012,.034,.074),vec3(.117,.211,.337),halo);
+ cloudCol*=mix(.33,1.16,noise);
+ cloudCol*=1.-.42*storm;
+ vec3 night=cloudCol+vec3(.024,.019,.016)*halo;
+ float pacific=step(1.5,region)*(1.-studio);
+ vec3 sunDir=normalize(vec3(mix(.17,-.43,pacific),.079+day*.32,-1.));
+ float intensity=max(0.,dot(d,sunDir));
+ vec3 gold=mix(vec3(.222,.253,.543),vec3(1.43,.434,.194),exp(-abs(y)*3.))*mix(.67,1.47,noise);
+ gold+=vec3(1.,.48,.21)*(pow(intensity,24.)+1.32*pow(intensity,584.)+5.*pow(intensity,13876.));
+ vec3 sunset=mix(vec3(.055,.052,.205),vec3(.524,.305,.539),exp(-abs(y)*6.))*mix(.51,1.32,noise);
+ vec3 noon=mix(vec3(.09,.421,.984),vec3(.93,1.24,1.49),exp(-abs(y)*2.4));
+ noon+=vec3(1.,.93,.85)*(.4*pow(intensity,16.)+16.*pow(intensity,16000.)+smoothstep(.56,.71,noise));
+ vec3 c=mix(night,gold,dusk);
+ c=mix(mix(c,sunset,twilight*(1.-studio)),noon,day*(1.-studio));
+ c*=1.-.33*studio;
+ c+=lightning*vec3(.32,.43,.54)*(.3+noise);
+ if(region<.5||studio>.5){
+   vec2 skyUV=vec2(fract(a),(.185+y*1.81));
+   vec4 town=texture2D(cities,skyUV,studio*1.01);
+   vec3 urban=town.rgb*(.75+pow(town.b,2.)*1.84)+vec3(.006,.014,.027)*(.34+halo);
+   urban+=dusk*vec3(.105,.056,.047)*(.5+halo)+day*(1.-studio)*vec3(.319,.38,.483);
+   c=mix(c,urban,town.a*(1.-smoothstep(.42,.46,y)));
+ }else if(region<1.5){
+   // Two ridgelines behind the pine canopy, stationary in azimuth.
+   for(int i=0;i<2;i++){
+    float angle=a+float(i)*.207;
+    float ridge=.139-.076*float(i)+.033*sin(62.832*angle)+.021*sin(106.814*angle)+.009*sin(419.*angle)+.004*sin(1224.*angle);
+    vec3 rock=vec3(.025,.05,.08)+day*vec3(.18,.247,.283)+dusk*vec3(.154,.109,.108);
+    c=mix(c,rock*(1.-.374*float(i)),1.-smoothstep(ridge-.001,ridge+.001,y));
+   }
+ }else{
+   // Ray / sea plane intersection. Compress the ripples into the horizon.
+   vec3 moon=normalize(vec3(-.436,.162,-1.));
+   float glow=max(0.,dot(d,moon));
+   c+=vec3(.68,.88,1.)*(.36*pow(glow,48.)+5.6*pow(glow,7200.))*max(0.,1.-dusk-day);
+   if(y<0.){
+    vec2 q=d.xz*(cameraPosition.y+19.)/max(.0001,-d.y)+cameraPosition.xz;
+    float swell=texture2D(clouds,q*vec2(.0013,.0048)+wind*7.).r;
+    float wave=texture2D(clouds,q*vec2(.003,.017)-wind*12.).r;
+    vec3 ocean=vec3(.013,.052,.095)+dusk*vec3(.21,.079,.072)+day*vec3(.018,.251,.405);
+    vec3 glint=mix(vec3(.627,.81,1.),vec3(1.56,.53,.221),dusk);
+    float path=exp(-abs(d.x+.4+(wave-.5)*.35)*16.);
+    ocean=ocean*(.22+wave+.54*swell)+glint*path*(.12+6.*smoothstep(.51,.709,.4*swell+.6*wave));
+    c=mix(c,ocean,smoothstep(.0,.023,-y));
+   }
+ }
+ c=mix(c,vec3(.137,.176,.22),mist*(1.-studio)*(.65+.35*halo));
+ gl_FragColor=vec4(c,1.);}`,
+    {
+      day: 0,
+      mist: 0,
+      twilight: 0,
+      region: 0,
+      cities: tokyo(),
+      clouds: surfMaps().depth,
+      dusk: 0,
+      storm: 0,
+      time: 0,
+      studio: 1,
+      lightning: 0,
+    },
+    { depthTest: true, depthWrite: false, side: T.BackSide, fog: false },
+  );
+  const dome = mesh(scene, new T.SphereGeometry(1768, 45, 22), mat);
+  dome.renderOrder = 190;
+  dome.frustumCulled = false;
+  const groupSky = group(scene);
+  const towerMat = lit(0xffffff, 1.48, { map: towerTexture(), transparent: true, depthWrite: false, fog: false });
+  const tower = sheet(groupSky, towerMat, 0, 0, 0, 65, 182);
+  tower.renderOrder = -4;
+  const glow = halo(groupSky, 0, 0, 0, 157, 223, 0xff5720, 0.14);
+  glow.material.fog = false;
+  return {
+    dome,
+    tower,
+    group: groupSky,
+    mat,
+    place: (a, y = 0, h = 1) => {
+      const r = 924;
+      groupSky.position.set(r * cos(a), y, r * sin(a));
+      groupSky.rotation.y = -PI / 2 - a;
+      groupSky.scale.setScalar(h);
+      tower.position.y = 76;
+      glow.position.y = 72;
+    },
+  };
+}
+
+/* ── ROUTE ── */
+// Expressway rendering. All route geometry shares the vehicle tangent frame.
+const toStation = (s) => s - floor(car.s / period) * period;
+const wetLighting = `
+uniform float wetness,storm,dusk,day,mist,twilight,twoWay,clock,beam,warning,fade,lightning,tunnel,high,passage;
+uniform vec3 fog,player,forward;
+uniform vec4 eye;
+varying vec3 wp;
+varying vec2 tx;
+float sq(float f){return f*f;}
+float soft(float d){return exp(-d*d);}
+float wrap(float x,float len){return mod(x+.5*len,len)-.5*len;}
+float haze(float d){return 1.-exp(-sq(d*fade));}
+vec3 fogAt(float d,vec3 col){
+ vec3 shade=mix(fog,vec3(.095,.053,.029),tunnel);
+ return mix(col,shade,clamp(haze(d),0.,1.));
+}
+vec3 lamps(float s){return mix(vec3(1.,.509,.198),vec3(.51,.728,1.),smoothstep(-.36,.34,cos((s-21.)*.02181661565)));}
+float headlight(vec3 at){
+ vec3 dp=at-player;
+ float d=dot(dp,forward);
+ float reach=mix(54.,152.,beam);
+ float lateral=dot(dp.xz,vec2(-forward.z,forward.x));
+ float x=abs(abs(lateral)-.696);
+ float cone=1.-smoothstep(.264,1.195,x/(1.14+d*.213));
+ float cut=1.-smoothstep(.59+beam*2.62,1.26+beam*3.1,dp.y-d*forward.y+d*.008);
+ return cone*cut*smoothstep(.8,3.,d)*(1.-smoothstep(.21*reach,reach,d))*(.497+beam*.57);
+}
+`;
+function roadShader(R) {
+  const m = shader(
+    vWorld,
+    wetLighting +
+      wetGLSL +
+      `
+ uniform vec4 carsNear[10];
+ uniform vec4 carLight[10];
+ uniform vec4 carSize;
+ void main(){
+ float dist=distance(cameraPosition,wp);
+ vec3 v=normalize(cameraPosition-wp);
+ vec2 p=tx;
+ p.y+=floor((eye.y-p.y)/8640.+.5)*8640.;
+ float along=p.y,x=p.x;
+ vec2 g0=p*vec2(.214,.143);
+ vec2 g1=p*vec2(.868,.686)+37.2;
+ vec3 grit=texture2D(albedo,g1).rgb;
+ vec3 large=texture2D(albedo,g0).rgb;
+ vec3 water=texture2D(depth,p*vec2(.095,.074)).rgb;
+ float wd=water.r;
+ float rough=mix(.791,water.g,wetness);
+ rough-=.151*wetness*smoothstep(.49,.7,wd);
+ rough=clamp(rough,.05,.849);
+ float puddles=wetness*smoothstep(.377,.67,wd);
+ float s1=wrap(x,3.7);
+ float worn=soft((abs(abs(s1)-.933))/.42);
+ float asphalt=(.38+.626*grit.r+.612*large.r)*(1.-.176*worn);
+ float edge=abs(x),dash=abs(wrap(along,15.));
+ float aa=min(.235,fwidth(x)*.534+.004),da=min(1.17,fwidth(p.y)*.596+.017);
+ float mid=stripe(s1,.074,aa)*(1.-smoothstep(3.006-da,3.006+da,dash));
+ float plaza=abs(wrap(along-1872.,2160.));
+ float extension=x>0. ? 9.51*(1.-smoothstep(80.,216.,plaza)) : 0.;
+ float curb=edge-extension;
+ float ramp=smoothstep(.01,1.,extension);
+ float lines=max(stripe(edge-7.433,.09,aa)*mix(1.,1.-smoothstep(1.,2.,dash),ramp),mid*(1.-smoothstep(7.3,7.5,edge)));
+ float yellow=stripe(curb-8.085,.059,aa);
+ if(twoWay>.5 && edge<.49){
+  lines=0.;
+  yellow=stripe(edge-.124,.063,aa);
+ }
+ if(x>9.){
+  lines=max(lines,stripe(curb-7.45,.077,aa));
+  lines=max(lines,stripe(x-11.28,.064,aa)*(1.-smoothstep(.9,1.15,dash))*smoothstep(4.2,5.7,extension));
+ }
+ float textureWear=mix(1.,.66+.34*smoothstep(.12,.48,grit.r),1.-smoothstep(19.,48.,dist));
+ float marker=stripe(curb-7.775,.049,aa)*stripe(wrap(along+1.39,5.),.112,da);
+ float bridge=stripe(wrap(along,72.),.054,da*1.52);
+ float crack=texture2D(depth,p*vec2(.149,.032)).b;
+ float join=stripe(abs(wrap(x+crack*.052,3.7))-1.815,.014,aa);
+ vec3 road=vec3(.062,.075,.088)*asphalt*(1.-.44*puddles)*(1.-.1*join);
+ road=mix(road,vec3(.718,.753,.802),lines*textureWear);
+ road=mix(road,vec3(.845,.39,.051),yellow*textureWear);
+ road=mix(road,vec3(.038,.038,.041),bridge*.795);
+ float t=passage;
+ vec3 tint=mix(lamps(along),vec3(1.,.391,.132),t);
+ float lampSpacing=mix(36.,12.,t);
+ float lampHeight=mix(8.16,5.61,t);
+ float farLight=wrap(along-21.,lampSpacing);
+ float nearLight=soft(farLight/lampSpacing*4.25)*(.48+.51*soft((edge-5.3)/3.54));
+ vec3 base=mix(vec3(.205,.264,.36)+lightning*.5,vec3(.37,.207,.111),t);
+ base+=tint*(.366+nearLight*1.24);
+ base=mix(base,vec3(1.184,.831,.548),dusk*(1.-t));
+ base=mix(base,vec3(2.81,2.75,2.49),day*(1.-t));
+ base+=twilight*vec3(.163,.202,.417)*(1.-t);
+ if(x>8. && plaza<58.)base+=vec3(1.46,1.73,1.88)*soft((x-14.)*.239)*soft(plaza*.021);
+ float radial=length(wp-player);
+ float hit=headlight(wp);
+ vec3 wash=mix(vec3(.845,.924,1.),vec3(.714,.852,1.),beam);
+ vec3 col=road*(base+hit*3.12*wash);
+ col+=day*(1.-t)*vec3(.961,.846,.628)*pow(max(0.,dot(v,normalize(vec3(.153,.359,1.)))),107.)*(.31+grit.r);
+ col+=marker*vec3(2.3,1.06,.279)*(.17+hit);
+ float fres=pow(1.-max(.0,v.y),4.);
+ if(wetness>.018){
+   vec2 slope=(texture2D(slopes,g0).rg-.5)*.95+(texture2D(slopes,g1).rg-.5)*.367;
+   float rr=rough*.73;
+   vec3 reflected=mirrorAt(wp,slope,rr);
+   vec3 hazeSpec=min(reflected,vec3(2.73))*(.087+.43*fres)*(.49+.55*puddles)*(.4+.95*large.r);
+   col+=hazeSpec*wetness;
+   // Analytical GGX lobe around the line of street lamps, with anisotropic wet streaks.
+   float eyeH=max(.37,eye.z);
+   float q=eyeH/(lampHeight+eyeH);
+   float curve=eye.w*.5*sq(dist);
+   float crossRoad=(x+curve)-eye.x*(1.-q);
+   float dx=(abs(crossRoad)-(mix(5.96,5.17,t)*q))+slope.x*.266;
+   float ds=wrap(eye.y+(along-eye.y)/q-21.+slope.y*7.1,lampSpacing);
+   float blur=rough*.896+.006*dist;
+   float hotspot=1./sq(1.+sq(dx/(.107+blur)));
+   float trail=soft(dx/(.693+blur))*.106;
+   vec3 lamp=mix(lamps(eye.y+(along-eye.y)/q),vec3(1.,.375,.079),t);
+   col+=wetness*lamp*(hotspot+trail)*(.29+puddles*.6)*(1.-.86*dusk)*(soft(ds/(4.741+blur*19.))+.077)*(.41+grit.g)*mix(.924,.338,t);
+   col*=1.-.24*smoothstep(.71,.992,water.b);
+ }
+ float sh=1.;
+ if(radial<6.){
+  vec2 q=p-vec2(carSize.x,carSize.y);
+  float yaw=carSize.z;q=vec2(q.x*cos(yaw)-q.y*sin(yaw),q.y*cos(yaw)+q.x*sin(yaw));
+  sh=carShadow(q,carSize.w,.967,2.423);
+  float back=exp(-abs(q.y+2.53)*1.315)*soft((abs(q.x)-.613)*1.781);
+  col+=vec3(.671,.002,.0015)*back*(.289+warning*1.1)*(.32+wetness)*(.52+grit.r);
+ }
+ for(int i=0;i<10;i++){
+  vec4 c=carsNear[i];vec2 r=p-c.xy;
+  if(abs(r.y)>22.||abs(r.x)>4.)continue;
+  vec4 glow=carLight[i];
+  float d=length(max(vec2(.0),abs(r)-c.zw+vec2(.18,.28)));
+  sh*=.192+.808*smoothstep(.0,.627,d);
+  r.y*=glow.y;
+  float tail=-r.y-c.w;
+  if(tail>-.352&&tail<15.){
+   float width=abs(abs(r.x)-c.z*.688);
+   float lamp=exp(-abs(tail)*.34)*soft(width*1.49);
+   float streak=soft((r.x-(eye.x-c.x)*clamp(tail/max(4.,c.y-eye.y),0.,.8))*.86)*exp(-abs(tail)*.18);
+   col+=vec3(.75,.004,.002)*(.38+glow.x)*(.27+wetness*.73)*(lamp+.37*streak*wetness)*(.49+grit.r);
+  }
+  if(r.y>c.w-.35)col+=vec3(.374,.504,.593)*soft((r.y-c.w-3.084)/6.)*soft((abs(r.x)-.71)*.827)*(.27+asphalt*.42);
+ }
+ col*=sh*(1.-.64*smoothstep(7.927,8.504,curb));
+ gl_FragColor=vec4(fogAt(dist,col),1.);
+ }`,
+    {
+      ...wetParams(),
+      carsNear: range(10, () => new T.Vector4(0, -9999, 0, 0)),
+      carLight: range(10, () => new T.Vector4()),
+      carSize: new T.Vector4(),
+    },
+  );
+  Object.assign(m.uniforms, R);
+  return m;
+}
+const structVert = `attribute vec3 tint; attribute float modeId;
+varying vec3 shapeCol,wp,nrm; varying vec2 tx; varying float style;
+void main(){vec4 w=modelMatrix*vec4(position,1.);wp=w.xyz;nrm=normal;tx=uv;shapeCol=tint;style=modeId;
+gl_Position=projectionMatrix*viewMatrix*w;}`;
+function architectureShader(R) {
+  const m = shader(
+    structVert,
+    wetLighting +
+      `varying vec3 shapeCol,nrm; varying float style;
+ uniform sampler2D concrete;uniform sampler2D panes;uniform sampler2D pine;
+ void main(){
+ float d=distance(cameraPosition,wp);
+ vec3 col=shapeCol;float t=passage;
+ float H=dot(normalize(nrm),vec3(.438,.862,.284));
+ if(style>8.5){
+   col*=(1.12+.52*max(0.,H))*vec3(.77,.93,1.13);
+ }else if(style>7.5){
+   vec4 tree=texture2D(pine,tx);
+   if(tree.a<.31)discard;
+   col*=tree.rgb*(vec3(.214,.318,.546)+day*1.83+dusk*vec3(1.07,.596,.265)+lightning);
+ }else if(style>5.5){
+   col*=.385+.324*max(0.,H);
+   if(style>6.5)col*=.581+.419*step(.0,sin(clock*3.5+wp.x));
+ }else if(style>4.5){
+   vec4 tex=texture2D(panes,tx);
+   col=tex.rgb*(.68+shapeCol*1.282)+shapeCol*.022;
+   col*=.818+.182*H;col+=vec3(.071,.043,.032)*dusk+vec3(.26,.37,.46)*day;
+ }else if(style>2.5){
+   col*=1.-dusk*.518;
+ }else{
+   float reach=headlight(wp);
+   float line=wrap(-wp.z-21.,mix(36.,12.,t));
+   float energy=soft(line/mix(10.,4.781,t))*.75+.112;
+   vec3 lamp=mix(lamps(-wp.z),vec3(1.,.402,.123),t);
+   vec3 lights=lamp*energy+mix(vec3(.251,.336,.48),vec3(.283,.117,.054),t);
+   lights+=(vec3(1.6,1.59,1.42)*day+vec3(.18,.16,.38)*twilight)*(1.-t);
+   lights+=vec3(.72,.401,.184)*dusk*(1.-t)+vec3(.668,.794,.907)*reach*1.16+lightning*.6;
+   vec3 v=normalize(cameraPosition-wp);
+   vec3 n=normalize(nrm)*(gl_FrontFacing?1.:-1.);
+   col*=lights*(.64+.33*H+.25*abs(H));
+   if(style>.5&&style<1.5)col*=texture2D(concrete,tx).rgb*3.95+vec3(.108);
+   if(style>1.5){vec2 seam=smoothstep(vec2(.0),vec2(.038),abs(fract(tx*vec2(4.2,5.))-vec2(.5)));col*=(.76+.24*seam.x*seam.y)*(.73+.36*texture2D(concrete,tx*.31).r);}
+   col+=max(.0,n.y)*vec3(.082,.097,.143)*wetness;
+   col+=lights*pow(1.-clamp(dot(n,v),0.,1.),6.)*.035*wetness;
+ }
+ gl_FragColor=vec4(fogAt(d,col),1.);
+ }`,
+    { concrete: parkingWall(), panes: windowAtlas(), pine: pineTexture() },
+  );
+  Object.assign(m.uniforms, R);
+  return m;
+}
+function windowAtlas() {
+  return cached('offices', () =>
+    makeTex(
+      1024,
+      1024,
+      (p, w, h) => {
+        const rnd = randomSeed(3827);
+        p.fillStyle = '#0d1825';
+        p.fillRect(0, 0, w, h);
+        for (let row = 0; row < 56; row++) {
+          const y = row * 18.33,
+            level = rnd(),
+            pct = rnd() * 0.54,
+            bright = level > 0.916;
+          p.fillStyle = '#1c2834';
+          p.fillRect(0, y, w, 2.046);
+          for (let col = 0; col < 48; col++) {
+            let x = col * 21.33;
+            const occupied = bright || rnd() < pct;
+            const yy = y + 2.716;
+            const tint = occupied
+              ? ['#b3d3ed', '#6c99b1', '#a9baba', '#e5c7a9', '#ffdfae'][floor(rnd() * 5)]
+              : '#1b3045';
+            p.globalAlpha = occupied ? 0.23 + 0.63 * rnd() : 0.29 + 0.39 * rnd();
+            p.fillStyle = tint;
+            p.fillRect(x + 2, yy, 17, 11.6);
+            p.fillStyle = occupied ? '#f3fcff' : '#283a4e';
+            p.fillRect(x + 2, yy, 17, 1.09);
+            if (rnd() < 0.69) {
+              p.fillStyle = '#0a121c';
+              p.fillRect(x + 2, yy + 8 + rnd() * 2, rnd() * 16, 4);
+            }
+            p.globalAlpha = 1;
+            p.fillStyle = '#111923';
+            p.fillRect(x + 9.35, yy, 1.26, 11.6);
+            if (rnd() < 0.22) {
+              p.fillStyle = '#212e41a0';
+              p.fillRect(x + 2, yy, 17, rnd() * 10);
+            }
+          }
+        }
+      },
+      true,
+      true,
+    ),
+  );
+}
+// Immediate mesh writer. Baked world coordinates, indexed quads and vertex colours.
+// Each concrete, metal, glass and emissive surface in a tile shares one draw call.
+class RouteBatch {
+  constructor() {
+    this.pos = [];
+    this.uv = [];
+    this.tint = [];
+    this.idx = [];
+    this.id = [];
+    this.norm = [];
+    this.colors = {};
+    this.path = new Map();
+  }
+  point(x, y, z) {
+    let f = this.path.get(z);
+    if (!f) {
+      f = routeAt(z);
+      this.path.set(z, f);
+    }
+    return [f.x + x * f.cos, f.y + y + x * f.bank, f.z + x * f.sin];
+  }
+  quad(a, b, c, d, col, id = 0, u = 1, v = 1) {
+    const first = this.pos.length / 3;
+    const tint = typeof col === 'number' ? (this.colors[col] ??= C(col).toArray()) : col;
+    this.pos.push(...a, ...b, ...c, ...d);
+    this.uv.push(0, 0, u, 0, u, v, 0, v);
+    this.tint.push(...tint, ...tint, ...tint, ...tint);
+    this.id.push(id, id, id, id);
+    this.idx.push(first, first + 1, first + 2, first + 2, first + 3, first);
+  }
+  ribbon(start, end, x1, y1, x2, y2, col, id = 0, steps = 1, scale = 0.31) {
+    let a = this.point(x1, y1, start),
+      b = this.point(x2, y2, start);
+    for (let i = 1; i <= steps; i++) {
+      let q = lerp(start, end, i / steps),
+        c = this.point(x2, y2, q),
+        d = this.point(x1, y1, q);
+      this.quad(a, b, c, d, col, id, max(1, hypot(x2 - x1, y2 - y1) * scale), max(1, ((end - start) / steps) * scale));
+      a = d;
+      b = c;
+    }
+  }
+  rect(x, y, z, w, h, d, color, style = 0) {
+    const p = this.point(x, y, z),
+      [cx, cy, cz] = p;
+    const f = this.path.get(z),
+      cs = f.cos,
+      sn = f.sin;
+    let a = cs * w * 0.5,
+      b = sn * w * 0.5,
+      c = sn * d * 0.5,
+      e = cs * d * 0.5,
+      y1 = cy - h * 0.5,
+      y2 = cy + h * 0.5;
+    let v0 = [cx - a - c, y1, cz - b + e],
+      v1 = [cx + a - c, y1, cz + b + e],
+      v2 = [cx + a + c, y1, cz + b - e],
+      v3 = [cx - a + c, y1, cz - b - e];
+    let u0 = [v0[0], y2, v0[2]],
+      u1 = [v1[0], y2, v1[2]],
+      u2 = [v2[0], y2, v2[2]],
+      u3 = [v3[0], y2, v3[2]];
+    const f1 = style === 5 ? w / 114 : w * 0.29,
+      f2 = style === 5 ? d / 114 : d * 0.29,
+      hh = style === 5 ? h / 184 : h * 0.32;
+    this.quad(v0, v1, u1, u0, color, style, f1, hh);
+    this.quad(v1, v2, u2, u1, color, style, f2, hh);
+    this.quad(v2, v3, u3, u2, color, style, f1, hh);
+    this.quad(v3, v0, u0, u3, color, style, f2, hh);
+    this.quad(u0, u1, u2, u3, color, style === 5 ? 6 : style);
+    if (style !== 5) this.quad(v3, v2, v1, v0, color, style);
+  }
+  stick(p0, p1, thick, col, style = 0) {
+    const p = V(...this.point(...p0)),
+      q = V(...this.point(...p1));
+    const v = q.clone().sub(p).normalize(),
+      a = V(0, 1, 0);
+    if (abs(v.y) > 0.85) a.set(1, 0, 0);
+    a.cross(v)
+      .normalize()
+      .multiplyScalar(thick * 0.5);
+    const b = V().crossVectors(v, a);
+    for (let r of [a, b])
+      this.quad(
+        p.clone().sub(r).toArray(),
+        p.clone().add(r).toArray(),
+        q.clone().add(r).toArray(),
+        q.clone().sub(r).toArray(),
+        col,
+        style,
+      );
+  }
+  finish(parent, mt) {
+    if (!this.idx.length) return;
+    let geo = geometry(this.pos, this.idx, this.uv);
+    geo.setAttribute('tint', new T.Float32BufferAttribute(this.tint, 3));
+    geo.setAttribute('modeId', new T.Float32BufferAttribute(this.id, 1));
+    return mesh(parent, geo, mt);
+  }
+}
+
+// Regional signs use the same board sizes and supports as the urban expressway.
+function routeSign(kind, region) {
+  return cached('regional' + region + kind, () =>
+    makeTex(384, 768, (p) => {
+      p.fillStyle = region === 1 ? '#16438b' : '#056c5d';
+      p.fillRect(0, 0, 384, 768);
+      p.strokeStyle = '#fff';
+      p.lineWidth = 12;
+      p.strokeRect(12, 12, 360, 744);
+      textCenter(p, region === 1 ? 'A9' : 'CA', 192, 152, 139);
+      textCenter(p, region === 1 ? ['München', 'Nürnberg', 'Berlin'][kind] : 'PACIFIC', 192, 331, 63);
+      textCenter(p, region === 1 ? '↑' : '1', 192, 557, 232);
+    }),
+  );
+}
+function serviceSign(type, advance) {
+  return cached('services' + type + advance, () =>
+    makeTex(1024, 384, (p) => {
+      const gas = type === 'gas';
+      p.fillStyle = '#144391';
+      p.fillRect(0, 0, 1024, 384);
+      p.strokeStyle = 'white';
+      p.lineWidth = 10;
+      p.strokeRect(12, 12, 1000, 360);
+      p.fillStyle = '#f0ffff';
+      p.fillRect(50, 50, 282, 282);
+      if (gas) {
+        p.fillStyle = '#144391';
+        p.fillRect(95, 100, 117, 185);
+        p.fillRect(76, 265, 155, 22);
+        p.fillStyle = 'white';
+        p.fillRect(114, 123, 79, 57);
+        p.strokeStyle = '#144391';
+        p.lineWidth = 17;
+        p.beginPath();
+        p.moveTo(192, 190);
+        p.bezierCurveTo(277, 166, 216, 250, 260, 250);
+        p.lineTo(275, 250);
+        p.lineTo(275, 141);
+        p.lineTo(226, 92);
+        p.stroke();
+      } else textCenter(p, 'P', 192, 200, 268, 'Inter', '#144391');
+      textCenter(p, gas ? 'SERVICE' : 'PARKING', 613, 123, 95);
+      textCenter(p, advance ? '300 m' : 'EXIT', 601, 259, 114, 'Inter', '#fff499');
+      p.translate(903, 183);
+      p.rotate(0.77);
+      p.fillStyle = 'white';
+      p.beginPath();
+      p.moveTo(0, -88);
+      p.lineTo(61, -21);
+      p.lineTo(18, -21);
+      p.lineTo(18, 92);
+      p.lineTo(-18, 92);
+      p.lineTo(-18, -21);
+      p.lineTo(-61, -21);
+      p.fill();
+    }),
+  );
+}
+function servicePlaza(set, root, r, s, litAt) {
+  const gas = pullOff(s).type === 'gas',
+    warm = [5.8, 3.8, 1.3],
+    white = [3.8, 5.2, 6.6],
+    red = [4.2, 0.14, 0.016];
+  // All structures lie beyond the open driving corridor x=8..18.
+  r.ribbon(s - 80, s + 80, 18, -0.05, 33, -0.05, 0x3e4449, 1, 40);
+  r.ribbon(s - 80, s + 80, 18, -0.064, 18, 0.19, 0xd6b269, 9, 40);
+  r.ribbon(s - 80, s + 80, 18, 0.19, 18.24, 0.19, 0xbbbab1, 9, 40);
+  for (let z = s - 78; z < s + 80; z += 4) r.rect(18.158, 0.186, z, 0.258, 0.035, 1.98, 0x252628, 9);
+  for (let z = s - 66; z < s + 80; z += 33) {
+    r.rect(25, 3.96, z, 0.17, 8.1, 0.17, 0x646873);
+    r.rect(22, 8, z, 6.16, 0.17, 0.24, 0x666871);
+    r.rect(19.7, 7.89, z, 1.9, 0.14, 0.55, white, 3);
+    litAt(19.7, 7.82, z, 3.6, 0xc0ddff);
+  }
+  if (gas) {
+    // Backlit market frontage, mullions and a band of illuminated shelf signs.
+    r.rect(29, 2.1, s, 7, 5, 42, 0xd9c9a8);
+    for (let k = -6; k <= 6; k++) {
+      const z = s + k * 3;
+      r.rect(25.4, 1.79, z, 0.21, 3, 2.82, [0.38, 0.68, 0.81], 3);
+      r.rect(25.28, 1.28, z, 0.035, 0.21, 2.82, [0.2, 0.23, 0.25], 3);
+      r.rect(25.26, 3.66, z, 0.106, 0.4, 3, red, 3);
+      r.rect(25.25, 4.05, z, 0.19, 0.32, 3, warm, 3);
+    }
+    for (let at of [s - 32, s, s + 32]) {
+      r.rect(16, 5.06, at, 12, 0.67, 26, 0xd4e1e4);
+      r.rect(16, 5.19, at, 12.08, 0.22, 26.07, red, 3);
+      r.rect(16, 4.97, at, 12.07, 0.095, 26.08, warm, 3);
+      for (let z of [at - 8, at, at + 8]) {
+        r.rect(19.6, 0.125, z, 2.78, 0.32, 5.55, 0x9da7ac);
+        r.rect(20.45, 2.47, z, 0.49, 4.65, 1, 0xdee5e9);
+        r.rect(19, 0.94, z, 0.81, 1.49, 1.53, 0xb01915);
+        r.rect(19, 1.87, z, 0.71, 0.88, 1.44, 0xd2d9df);
+        r.rect(18.632, 1.86, z, 0.04, 0.52, 0.93, [0.1, 0.42, 0.46], 3);
+        r.rect(19, 2.37, z, 0.84, 0.12, 1.58, white, 3);
+        r.stick([18.8, 2.1, z + 0.63], [18.42, 0.66, z + 0.89], 0.087, 0x131b20);
+        r.stick([18.42, 0.66, z + 0.89], [18.5, 1.49, z + 0.47], 0.087, 0x131b20);
+        r.rect(14.85, 4.68, z, 7.49, 0.091, 0.418, white, 3);
+        litAt(13.6, 4.6, z, 4.5, 0xfff3d6);
+      }
+    }
+  } else {
+    for (let k = -13; k <= 13; k++) {
+      const z = s + k * 4.3;
+      r.rect(21.52, 0.015, z, 6.14, 0.031, 0.109, 0xd2d8ce);
+      if ([-11, -10, -5, -1, 0, 1, 6, 9].includes(k))
+        parkedCoupe(r, z + 2.15, [0x37649e, 0x9fa8b0, 0xb13927, 0xe6e2cf, 0x867141][mod(k, 5)], k % 2);
+    }
+  }
+}
+function parkedCoupe(r, z, col, wing) {
+  // Widebody cross sections face the parking aisle, with smoked glass and polished rims.
+  const dark = 0x172130;
+  const shell = [
+    [-2.28, 0.49, 0.86],
+    [-1.91, 0.728, 1],
+    [-0.79, 0.807, 0.94],
+    [-0.1, 1.24, 0.74],
+    [0.82, 1.26, 0.732],
+    [1.68, 0.803, 0.929],
+    [2.21, 0.78, 0.96],
+  ];
+  const point = (x, y, d) => r.point(21.34 + x, y, z + d);
+  for (let i = 1; i < shell.length; i++) {
+    const [a, h, w] = shell[i - 1],
+      [b, t, l] = shell[i];
+    r.quad(point(a, h, -w), point(a, h, w), point(b, t, l), point(b, t, -l), i === 3 || i === 5 ? dark : col, 9);
+    for (const side of [-1, 1]) {
+      const minH = min(h, 0.758),
+        minT = min(t, 0.758);
+      if (i >= 3 && i <= 5)
+        r.quad(point(a, h, w * side), point(b, t, l * side), point(b, minT, side), point(a, minH, side), dark, 9);
+      r.quad(point(a, minH, side), point(b, minT, side), point(b, 0.139, side), point(a, 0.139, side), col, 9);
+    }
+  }
+  r.rect(19.12, 0.36, z, 0.2, 0.46, 1.83, col);
+  r.rect(19, 0.29, z, 0.08, 0.23, 1.26, dark);
+  r.rect(21.4, 0.057, z, 4.13, 0.066, 1.74, 0x0b0c0d);
+  for (const side of [-1, 1]) {
+    r.rect(19.012, 0.518, z + side * 0.675, 0.055, 0.063, 0.434, [1.84, 2.66, 3.44], 3);
+    for (const x of [-1.34, 1.43]) {
+      for (let j = 0; j < 12; j++) {
+        const rim = (k, radius, d) =>
+          point(x + radius * cos((k * TAU) / 12), 0.36 + radius * sin((k * TAU) / 12), d * side);
+        r.quad(
+          rim(j, 0.367, 1.045),
+          rim(j + 1, 0.367, 1.045),
+          rim(j + 1, 0.367, 0.794),
+          rim(j, 0.367, 0.794),
+          0x151719,
+        );
+        r.quad(
+          rim(j, 0.367, 1.045),
+          rim(j + 1, 0.367, 1.045),
+          rim(j + 1, 0.272, 1.045),
+          rim(j, 0.272, 1.045),
+          0x0e1011,
+        );
+        r.quad(
+          rim(j, 0.272, 1.045),
+          rim(j + 1, 0.272, 1.045),
+          rim(j + 1, 0, 1.045),
+          rim(j, 0, 1.045),
+          j % 2 ? 0xbac4d2 : dark,
+          9,
+        );
+      }
+    }
+    if (wing) r.rect(23.21, 0.952, z + 0.61 * side, 0.15, 0.35, 0.06, dark);
+  }
+  if (wing) r.rect(23.24, 1.135, z, 0.331, 0.073, 2.08, dark);
+}
+function services(set, root, r, s0, litAt) {
+  for (let center = 1872; center < period; center += 2160) {
+    const within = (z) => s0 <= z && z < s0 + 144;
+    if (within(center)) servicePlaza(set, root, r, center, litAt);
+    for (const ahead of [300, 0]) {
+      const z = center - 216 - ahead;
+      if (!within(z)) continue;
+      const type = pullOff(center).type;
+      r.rect(9.6, 3.94, z, 0.234, 8, 0.28, 0x708298);
+      r.rect(6.64, 6.89, z, 6.15, 0.38, 0.4, 0x939ca3);
+      makeBoard(root, z - 0.45, 6.55, 6.89, 7.48, 2.81, set[type][+!!ahead]);
+    }
+  }
+}
+// A pair of crossed foliage cards per pine keeps the dense woodland in one batch.
+// The branches and needle clusters are drawn once, then shared with all route tiles.
+function pineTexture() {
+  return cached('pine', () =>
+    makeTex(512, 1024, (p) => {
+      const rand = randomSeed(717);
+      p.fillStyle = '#352b21';
+      p.beginPath();
+      p.moveTo(246, 1024);
+      p.lineTo(256, 12);
+      p.lineTo(266, 1024);
+      p.fill();
+      const branch = (x, y, u, v, width, color) => {
+        p.lineWidth = width;
+        p.strokeStyle = color;
+        p.beginPath();
+        p.moveTo(x, y);
+        p.lineTo(u, v);
+        p.stroke();
+      };
+      for (let j = 89; j > 0; j--) {
+        const y = j * 9.7;
+        for (let side of [-1, 1]) {
+          const width = side * (1 + pow(y / 879, 0.96) * 197) * (0.56 + rand() * 0.49);
+          const sag = width * side * (0.16 + 0.32 * rand());
+          branch(256, y, 256 + width, y + sag, 5, '#162e22');
+          const count = abs(width) * 0.25 + 7;
+          for (let k = 0; k < count; k++) {
+            const t = k / count,
+              x = 256 + width * t,
+              d = y + sag * t;
+            const l = (0.47 + rand() * 0.9) * (30 + 23 * (1 - t)) * min(1, y / 116);
+            const color = ['#153022', '#213d2d', '#324936', '#446347', '#2f4b32'][floor(rand() * 5)];
+            const v = (rand() - 0.32) * l;
+            branch(x, d, x + side * 0.45 * l, d + v, 5, color);
+            for (let i = 0; i < 9; i++) {
+              const px = x + (side * l * 0.45 * i) / 9,
+                py = d + (v * i) / 9;
+              branch(px, py, px + side * (9 + rand() * 9), py + (rand() - 0.46) * 34, 2.3, color);
+            }
+          }
+        }
+      }
+    }),
+  );
+}
+function roadsideForest(r, s0, random) {
+  for (let side of [-1, 1]) {
+    r.ribbon(s0, s0 + 144, side * 8, -0.5, side * 68, 1, 0x304334, 1, 12);
+    for (let j = 0; j < 49; j++) {
+      const z = s0 + j * 2.91;
+      const edge = side === 1 && abs(pullOff(z).offset) < 120 ? 38 : side === 1 ? rightEdge(z) + 9 : 17;
+      const x = side * (edge + random() * 37);
+      const height = 10 + random() * 18,
+        width = height * (0.19 + random() * 0.128);
+      const tint = [0xc2dbc7, 0x95adaf, 0x96a4ae, 0xafbba3][floor(random() * 4)];
+      const rotation = random() * 1.2;
+      for (let a of [rotation, rotation + PI / 2]) {
+        const point = (side, h) => r.point(x + width * side * cos(a), h, z + width * side * sin(a));
+        r.quad(point(-1, -1), point(1, -1), point(1, height), point(-1, height), tint, 8);
+      }
+    }
+  }
+}
+function cliffs(r, s0, random, n) {
+  const rock = (z, k) => {
+    const h = 13 + 7 * sin(z * 0.027) + 3 * cos(z * 0.095);
+    const edge = abs(pullOff(z).offset) < 120 ? 34 : 21;
+    return r.point(edge + [0, 6, 12, 16][k] + sin(z * 0.49), [-6, h * 0.67, h, h * 1.04][k], z);
+  };
+  r.ribbon(s0, s0 + 144, 8, -0.55, 45, -0.61, 0x756352, 1, 18);
+  for (let z = s0; z < s0 + 144; z += 6)
+    for (let k = 0; k < 3; k++) {
+      const tone = [0x86705e, 0x65544e, 0x7b675a, 0x675f55][floor(random() * 4)];
+      r.quad(rock(z, k), rock(z + 6, k), rock(z + 6, k + 1), rock(z, k + 1), tone, 1);
+    }
+  for (let z = s0 + 7; z < s0 + 144; z += 19) {
+    const x = abs(pullOff(z).offset) < 120 ? 33 : rightEdge(z) + 6.5,
+      h = 7 + random() * 8;
+    r.stick([x, 0, z], [x - 1.21, h, z], 0.405, 0x7b5c43);
+    for (let k = 0; k < 12; k++) {
+      const a = (k * TAU) / 12,
+        reach = 2.5 + random() * 2.88,
+        tip = h + random() * 3 - 3.2;
+      const pt = (u, v, w = 0) => r.point(x - 1.21 + cos(a) * u - sin(a) * w, v, z + sin(a) * u + cos(a) * w);
+      const col = k % 2 ? 0x4e763c : 0x374e29;
+      const arc = (t) => lerp(h, tip, t) + 1.07 * sin(t * PI);
+      for (let i = 0; i < 7; i++) {
+        const u = i / 7,
+          v = (i + 1) / 7;
+        r.quad(
+          pt(u * reach, arc(u), -0.09),
+          pt(v * reach, arc(v), -0.09),
+          pt(v * reach, arc(v), 0.09),
+          pt(u * reach, arc(u), 0.09),
+          col,
+        );
+        for (let side of [-1, 1]) {
+          const width = side * (0.138 + 0.385 * sin(v * PI));
+          r.quad(
+            pt(u * reach, arc(u)),
+            pt(v * reach, arc(v)),
+            pt(v * reach + 0.263, arc(v) - 0.357, width),
+            pt(u * reach + 0.351, arc(u) - 0.333, width),
+            i % 2 ? col : 0x3b572e,
+          );
+        }
+      }
+    }
+  }
+  if (n % 4 === 0) {
+    for (let j = 0; j < 3; j++) {
+      const z = s0 + 28 + 41 * j,
+        y = 17 + random() * 5;
+      r.rect(49, y, z, 16, 13, 36, 0x76808c, 5);
+      for (let i = -4; i <= 4; i++) r.rect(40.9, y + 2, z + i * 4, 0.23, 0.94, 2.9, [2.91, 1.54, 0.58], 3);
+    }
+  }
+}
+
+function gantryTex(index) {
+  const region = prefs.map;
+  return cached('gantry' + region + index, () =>
+    makeTex(
+      2048,
+      512,
+      (p, w, h) => {
+        const routes =
+          region === 1
+            ? [
+                ['A9', 'Berlin', 'Leipzig'],
+                ['A9', 'München', 'Nürnberg'],
+                ['A3', 'Köln', 'Frankfurt'],
+              ]
+            : region === 2
+              ? [
+                  ['1', 'Carmel', 'North'],
+                  ['1', 'Big Sur', 'South'],
+                  ['1', 'Malibu', 'Pacific Coast'],
+                ]
+              : [
+                  [
+                    ['B', '横浜', 'Yokohama'],
+                    ['C1', '芝浦', 'Shibaura'],
+                    ['11', '台場', 'Daiba'],
+                  ],
+                  [
+                    ['1', '羽田空港', 'Haneda Airport'],
+                    ['B', '東京', 'Tokyo'],
+                    ['C1', '銀座', 'Ginza'],
+                  ],
+                  [
+                    ['C2', '中央環状', 'Central Circular'],
+                    ['B', '大黒', 'Daikoku'],
+                    ['11', '有明', 'Ariake'],
+                  ],
+                  [
+                    ['9', '辰巳', 'Tatsumi'],
+                    ['C1', '渋谷', 'Shibuya'],
+                    ['B', '湾岸線', 'Bayshore Route'],
+                  ],
+                ][index];
+        for (let j = 0; j < 3; j++) {
+          p.save();
+          p.translate(678 * j + 11, 12);
+          let grad = p.createLinearGradient(0, 0, 0, 474);
+          grad.addColorStop(0, region === 1 ? '#1957ab' : '#0f744d');
+          grad.addColorStop(1, region === 1 ? '#003484' : '#035839');
+          p.fillStyle = grad;
+          p.fillRect(0, 0, 664, 485);
+          p.strokeStyle = '#e5ffe7';
+          p.lineWidth = 6;
+          p.beginPath();
+          p.roundRect(12, 12, 640, 461, 16);
+          p.stroke();
+          p.beginPath();
+          p.arc(91, 99, 54, 0, TAU);
+          p.stroke();
+          textCenter(p, routes[j][0], 91, 101, 55, 'Inter', '#f2fff4', 780);
+          textCenter(
+            p,
+            routes[j][1],
+            394,
+            114,
+            region ? 76 : routes[j][1].length > 3 ? 90 : 123,
+            region ? 'Inter' : 'JP',
+            '#f1fff4',
+          );
+          textCenter(p, routes[j][2], 389, 218, routes[j][2].length > 10 ? 52 : 64, 'Inter', '#f8fff9', 670);
+          p.translate(330, 370);
+          p.fillStyle = '#f5fff8';
+          p.beginPath();
+          p.moveTo(-105, 19);
+          p.lineTo(0, -92);
+          p.lineTo(105, 19);
+          p.lineTo(35, 19);
+          p.lineTo(35, 92);
+          p.lineTo(-35, 92);
+          p.lineTo(-35, 19);
+          p.fill();
+          p.restore();
+        }
+        const r = randomSeed(index + 1);
+        for (let k = 0; k < 3200; k++) {
+          p.fillStyle = r() > 0.6 ? '#d9f9f510' : '#0c140e10';
+          p.fillRect(r() * w, r() * h, 1, 1);
+        }
+      },
+      true,
+    ),
+  );
+}
+function roadsideSign(i) {
+  return cached('sideboard' + i, () =>
+    makeTex(256, 512, (p) => {
+      if (i === 0) {
+        p.fillStyle = '#083e34';
+        p.fillRect(0, 0, 256, 512);
+        p.strokeStyle = 'white';
+        p.lineWidth = 8;
+        p.strokeRect(8, 8, 240, 496);
+        textCenter(p, '東京', 128, 87, 90, 'JP');
+        textCenter(p, 'TOKYO', 128, 176, 60, 'Inter');
+        textCenter(p, 'BAY', 126, 312, 92, 'Inter');
+        textCenter(p, 'B', 125, 415, 76, 'Inter');
+      } else if (i === 1) {
+        p.fillStyle = '#222731';
+        p.fillRect(0, 0, 256, 512);
+        p.fillStyle = '#e48c16';
+        p.fillRect(6, 10, 244, 494);
+        textCenter(p, '急', 128, 109, 110, 'JP', '#141922');
+        textCenter(p, 'カーブ', 128, 239, 75, 'JP', '#141922');
+        textCenter(p, '注意', 128, 391, 105, 'JP', '#141922');
+      } else {
+        p.fillStyle = '#00352c';
+        p.fillRect(0, 0, 256, 512);
+        textCenter(p, '首都', 128, 67, 80, 'JP');
+        p.strokeStyle = 'white';
+        p.lineWidth = 13;
+        p.beginPath();
+        p.arc(128, 242, 107, 0, TAU);
+        p.stroke();
+        textCenter(p, 'B', 128, 254, 182, 'Inter');
+        textCenter(p, '湾岸線', 128, 428, 74, 'JP');
+      }
+    }),
+  );
+}
+function makeBoard(root, s, x, y, w, h, material) {
+  const f = routeAt(s),
+    m = sheet(root, material, 0, 0, 0, w, h);
+  roadVector(f, x, y, m.position);
+  roadRot(f, m.rotation);
+  return m;
+}
+function addGantry(set, root, r, s, i) {
+  const metal = 0x66707a;
+  for (let u of [-1, 1]) {
+    let x = u * 8.822;
+    r.rect(x, 3.975, s, 0.403, 8.267, 0.402, metal);
+    r.rect(x, 1.681, s, 0.53, 2.166, 0.526, 0x3a494f);
+    r.rect(x, 5.964, s, 0.71, 0.483, 0.71, 0x96a0ab);
+    r.rect(x, 8.324, s, 0.22, 0.243, 0.211, [4.1, 0.06, 0.03], 3);
+  }
+  for (let y of [5.364, 6.055, 8.057]) {
+    r.rect(0, y, s + 0.547, 18.22, 0.177, 0.196, metal);
+    r.rect(0, y, s + 0.052, 18.22, 0.126, 0.197, metal);
+  }
+  for (let k = 0; k < 12; k++) {
+    let x = k * 1.48 - 8.85;
+    r.stick([x, 5.366, s + 0.304], [x + 0.72, 6.081, s + 0.304], 0.133, metal);
+    r.stick([x + 0.72, 6.081, s + 0.304], [x + 1.48, 5.366, s + 0.304], 0.133, metal);
+  }
+  r.rect(0, 7.064, s + 0.41, 13.158, 3.274, 0.188, 0x273435);
+  makeBoard(root, s - 0.424, 0, 7.06, 13.278, 3.26, set.gantries[i % 4]);
+  for (let k = 0; k < 6; k++) {
+    const x = -5.454 + 2.182 * k;
+    r.rect(x, 8.683, s - 0.391, 0.094, 0.076, 1.412, metal);
+    r.rect(x, 8.57, s - 1.002, 0.742, 0.128, 0.287, 0x171e20);
+    r.rect(x, 8.493, s - 0.973, 0.686, 0.039, 0.128, [1.26, 2.48, 2.17], 3);
+  }
+}
+function bridgeSpan(r, s0, part, white) {
+  // A pair of portal towers and the segmented main cable over three road modules.
+  const start = s0 - part * 144,
+    mid = start + 216;
+  for (let u of [-1, 1]) {
+    const x = 10.27 * u;
+    r.ribbon(s0, s0 + 144, x, -1, x, 0.763, 0x666974, 0, 18);
+    for (let k = 0; k <= 18; k++) {
+      let s = s0 + k * 8;
+      const point = (q) => {
+        const dst = abs(q - mid);
+        return [x, 6.46 + 34 * pow((dst > 130 ? 130 - (dst - 130) * 1.07 : dst) / 130, 2), q];
+      };
+      if (k < 18) r.stick(point(s), point(s + 8), 0.206, 0x8693a0);
+      r.stick([x, 0.441, s], point(s), 0.083, 0x8293a1);
+      let location = point(s);
+      r.rect(...location, 0.193, 0.244, 0.27, [2, 2.82, 4], 3);
+      r.rect(x, 1.38, s, 0.19, 0.19, 0.17, [0.38, 1.593, 3.844], 3);
+    }
+  }
+  if (part === 1) return;
+  const t = s0 + (part === 0 ? 86 : 58);
+  for (const x of [-10.29, 10.29]) {
+    r.rect(x, 17.11, t, 2.08, 54.174, 4.4, 0x9cadba);
+    r.rect(x, 21.01, t - 2.226, 0.37, 41.7, 0.118, [0.242, 0.463, 0.576], 3);
+    r.rect(x, 44.125, t, 1.37, 0.75, 3.7, 0x566676);
+    r.rect(x, 44.66, t, 0.517, 0.432, 0.597, [5.38, 0.02, 0.016], 3);
+    for (let z = 0; z < 6; z++) r.rect(x, 7 + z * 6, t - 2.234, 1.893, 0.113, 0.227, white, 3);
+  }
+  for (let h of [10.6, 21.45, 40.09]) {
+    r.rect(0, h, t, 20.355, 1.56, 3.315, 0xbbc4cc);
+    r.rect(0, h - 0.753, t - 1.721, 19.635, 0.07, 0.112, [0.79, 1.22, 1.635], 3);
+  }
+  for (let u of [-1, 1]) {
+    r.stick([u * 9.34, 7.164, t], [u * 5.111, 10.568, t], 0.791, 0x7d889b);
+    r.stick([u * 9.43, 13.477, t], [u * 3.312, 20.997, t], 0.317, 0x788694);
+  }
+}
+function chunk(set, n) {
+  const s0 = n * 144,
+    end = s0 + 144,
+    inside = tunnelAt(s0 + 72) > 0.55;
+  const bridge = prefs.map === 0 ? [1, 17, 31, 46].find((k) => n >= k && n < k + 3) : undefined;
+  const gen = randomSeed(n * 7427 + 1823),
+    r = new RouteBatch();
+  const root = group(set.root),
+    extras = group(root);
+  const ground = mesh(
+    root,
+    grid(
+      6,
+      36,
+      (u, v) => {
+        const s = lerp(s0, end, v);
+        return r.point(lerp(-8.624, rightEdge(s) + 0.134, u), 0, s);
+      },
+      (u, v) => [lerp(-8.624, rightEdge(lerp(s0, end, v)) + 0.134, u), lerp(s0, end, v)],
+    ),
+    set.road[+inside],
+  );
+  const steel = 0x596575,
+    gray = 0x485162,
+    light = 0x96a0a9,
+    white = [4.2, 6.13, 8.9],
+    amber = [7.4, 3.02, 0.757],
+    dark = 0x1e2731;
+  const lanterns = [];
+  const litAt = (x, y, z, scale, color) => {
+    lanterns.push({ p: r.point(x, y, z), scale, color });
+  };
+  services(set, root, r, s0, litAt);
+  const opening = abs(pullOff(s0 + 72).offset) < 288;
+  for (const side of [-1, 1]) {
+    if (opening && side === 1) {
+      // Follow the same curve as the vehicle limit. Leave the plaza itself open.
+      for (let z = s0; z < end; z += 4) {
+        if (abs(pullOff(z + 2).offset) < 80) continue;
+        const rail = (s, h) => r.point(rightEdge(s) + 0.07, h, s);
+        r.quad(rail(z, -0.15), rail(z + 4, -0.15), rail(z + 4, 0.89), rail(z, 0.89), 0x8c969f, 1);
+        r.quad(rail(z, 0.865), rail(z + 4, 0.865), rail(z + 4, 0.94), rail(z, 0.94), light);
+        r.rect(rightEdge(z) + 0.033, 0.704, z, 0.08, 0.099, 0.203, amber, 3);
+      }
+      continue;
+    }
+    const strip = (x1, h1, x2, h2, c, style = 0, steps = 18) =>
+      r.ribbon(s0, end, side * x1, h1, side * x2, h2, c, style, steps);
+    if (prefs.map === 2 && !inside && side < 0) {
+      strip(8.43, -0.6, 8.43, 0.372, gray, 1);
+      strip(8.56, 0.63, 8.56, 0.741, light);
+      for (let z = s0; z < end; z += 5) r.rect(-8.62, 0.519, z, 0.167, 0.48, 0.173, steel);
+      continue;
+    }
+    strip(8.376, -0.14, 8.376, 0.177, 0x768087, 1);
+    strip(8.376, 0.177, 8.577, 0.419, 0x97a5ad, 1);
+    strip(8.577, 0.419, 8.64, 0.97, 0x727981, 1);
+    strip(8.64, 0.97, 9.05, 0.97, 0x9ca5ae);
+    for (let z = s0; z < end; z += 6) {
+      r.rect(8.532 * side, 0.683, z, 0.059, 0.178, 0.267, 0x171c24);
+      r.rect(
+        8.498 * side,
+        0.711,
+        z - 0.018,
+        0.071,
+        0.096,
+        0.137,
+        side === 1 ? [1.26, 0.488, 0.062] : [0.829, 0.893, 0.91],
+        3,
+      );
+      r.rect(8.546 * side, 0.788, z + 0.357, 0.032, 0.341, 0.021, 0x383a41);
+    }
+    if (inside) {
+      strip(8.763, 0.884, 8.934, 4.346, 0x898786, 2);
+      strip(8.619, 1.233, 8.674, 1.382, [0.583, 0.148, 0.026], 3);
+      strip(8.936, 4.331, 7.33, 6.232, 0x706360, 1);
+      strip(7.345, 6.226, 0, 6.692, 0x4a5059, 1);
+      for (let x of [1.88, 4.742, 6.693]) strip(x, 6.029, x + 0.184, 6.024, 0x292c30);
+      for (let z = s0 + 9; z < end; z += 12) {
+        r.rect(side * 5.756, 5.91, z, 0.421, 0.317, 4.942, dark);
+        r.rect(side * 5.77, 5.692, z, 0.282, 0.097, 4.8, amber, 3);
+        litAt(side * 5.756, 5.62, z - 1.18, 1.887, 0xff7521);
+        r.rect(side * 8.402, 4.474, z, 0.761, 0.408, 1.731, dark);
+        r.rect(side * 8.232, 4.329, z - 0.044, 0.287, 0.311, 1.172, [5.82, 2.74, 0.42], 3);
+        r.rect(side * 8.811, 2.635, z, 0.173, 3.47, 0.089, 0x2a3237);
+        r.rect(side * 7.081, 5.934, z, 0.176, 0.624, 0.213, dark);
+      }
+      for (let z = s0 + 33; z < end; z += 72) {
+        r.rect(side * 8.627, 2.143, z, 0.329, 2.249, 1.652, 0x882828);
+        r.rect(side * 8.417, 3.744, z - 0.063, 0.661, 0.405, 1.23, [0.156, 1.35, 0.326], 3);
+      }
+      for (let a of [s0, end])
+        if (underpasses().some(([s, e]) => a === s || a === e)) {
+          r.rect(side * 11.783, 3.24, a, 6.25, 11.837, 1.23, 0x969795, 1);
+          r.rect(side * 7.615, 6.009, a, 2.821, 1.963, 1.54, 0x353e41);
+          r.rect(side * 5.883, 8.122, a, 12.314, 3.86, 1.416, 0x7e8389, 1);
+          r.rect(side * 5.223, 5.324, a - 0.91, 1.042, 0.46, 0.122, [0.18, 2.72, 0.87], 3);
+        }
+    } else {
+      strip(8.56, 1.132, 8.57, 1.248, light);
+      strip(8.57, 1.248, 8.72, 1.269, gray);
+      strip(8.63, 1.45, 8.684, 1.534, steel);
+      strip(8.653, 1.544, 8.78, 1.588, gray);
+      for (let z = s0; z < end; z += 4) r.rect(side * 8.725, 1.18, z, 0.114, 0.791, 0.133, steel);
+      const wall = prefs.map === 0 && bridge === undefined && mod(n + (side < 0 ? 0 : 2), 6) === 3;
+      if (wall) {
+        strip(9.155, 1.13, 9.155, 4.569, 0x415664, 2);
+        strip(9.13, 4.571, 9.36, 4.62, light);
+        strip(9.112, 2.213, 9.114, 2.33, 0x7c8795);
+        for (let z = s0; z <= end; z += 3) r.rect(side * 9.087, 2.565, z, 0.162, 4.108, 0.138, steel);
+      }
+      for (let z = s0 + 21; z < end; z += 36) {
+        const sodium = cos((z - 21) * 0.0218166) < 0.14,
+          bright = sodium ? amber : white;
+        const pillar = side * 9.508;
+        r.rect(pillar, 3.822, z, 0.145, 8.117, 0.145, steel);
+        r.rect(pillar, 1.568, z, 0.262, 2.52, 0.262, gray);
+        r.stick([pillar, 7.811, z], [side * 9.307, 8.303, z], 0.147, light);
+        r.stick([side * 9.307, 8.303, z], [side * 8.73, 8.448, z], 0.141, light);
+        r.stick([side * 8.73, 8.448, z], [side * 6.048, 8.433, z], 0.123, light);
+        r.rect(side * 6.128, 8.366, z, 1.43, 0.234, 0.47, steel);
+        r.rect(side * 6.103, 8.213, z, 1.29, 0.069, 0.41, bright, 3);
+        r.rect(side * 5.763, 8.184, z - 0.173, 0.516, 0.113, 0.162, bright, 3);
+        litAt(side * 6.042, 8.097, z - 0.114, 3.42, sodium ? 0xff9e41 : 0x90baff);
+      }
+    }
+  }
+  if (!inside) {
+    if (!opening && [0, 4, 6, 16, 19, 21, 30, 33, 35, 45, 48, 51].includes(n))
+      addGantry(set, root, r, s0 + (n === 0 ? 49 : 70), n);
+    if (n % 2 === 0 && (!opening || prefs.map !== 2))
+      makeBoard(root, s0 + 98, -8.15, 2.096, 1.095, 2.183, set.signs[(n / 2) % 3]);
+    if (prefs.map === 1) roadsideForest(r, s0, gen);
+    else if (prefs.map === 2) cliffs(r, s0, gen, n);
+    else if (bridge !== undefined) bridgeSpan(r, s0, n - bridge, white);
+    else {
+      const buildings = new RouteBatch();
+      for (let s of [-1, 1]) {
+        for (let j = 0; j < 10; j++) {
+          const tower = gen() < 0.244;
+          const x = s * ((opening ? 58 : 35) + gen() * 151),
+            y = tower ? 30 + gen() * 93 : 2 + gen() * 29,
+            z = s0 + (j + 0.18) * 15;
+          const bw = 10.3 + gen() * 23,
+            bd = 11 + gen() * 18;
+          let tone = gen();
+          buildings.rect(
+            x,
+            (y - 22) * 0.5,
+            z,
+            bw,
+            22 + y,
+            bd,
+            [0.155 + 0.26 * tone, 0.235 + 0.21 * tone, 0.36 + 0.22 * tone],
+            5,
+          );
+          buildings.rect(x, y + 1.53, z, bw * 0.57, 3.147, bd * 0.42, 0x192331, 6);
+          if (tower) {
+            buildings.rect(x, y + 5.1, z, 0.333, 12.692, 0.389, 0x1a222b, 6);
+            buildings.rect(x, y + 11.6, z, 0.884, 0.825, 0.862, [9.2, 0.086, 0.052], 7);
+            for (let a of [-1, 1])
+              buildings.rect(x + a * bw * 0.413, y + 0.145, z - bd * 0.5, 0.642, 0.554, 0.491, [5.14, 0.012, 0.013], 7);
+            buildings.rect(x, y - 0.347, z - bd * 0.5 - 0.086, bw - 0.071, 0.17, 0.226, [0.575, 0.744, 0.924], 3);
+          }
+        }
+      }
+      buildings.finish(extras, set.struct[0]);
+    }
+    if (!opening && prefs.map !== 2 && (prefs.map === 1 ? n % 4 === 0 : [6, 21, 39, 47].includes(n))) {
+      const z = s0 + 85;
+      r.rect(0, 7.72, z, 95.561, 1.506, 16.881, 0x515865, 1);
+      r.rect(0, 8.773, z - 8.351, 95.714, 0.685, 0.331, 0x868f99, 1);
+      for (let y of [6.86, 8.481, 9.661]) r.rect(0, y, z - 8.457, 95.231, 0.207, 0.371, steel);
+      for (let x = -37; x <= 40; x += 4) {
+        r.rect(x, 7.659, z - 8.587, 0.223, 1.55, 0.338, 0x868787);
+        if (abs(x) > 11 && x % 3 === 0) r.rect(x, -1.576, z, 3.56, 17.57, 9.96, 0x585e63, 1);
+      }
+    }
+  }
+  r.finish(root, set.struct[+inside]);
+  return { root, extras, ground, lanterns, n, inside };
+}
+
+// Small billboard batch for optical glare, tyre mist, rain and sparks.
+class Quads {
+  constructor(parent, cap, mat) {
+    const geo = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1));
+    this.p = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(T.DynamicDrawUsage);
+    this.c = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(T.DynamicDrawUsage);
+    this.k = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(T.DynamicDrawUsage);
+    geo.setAttribute('pivot', this.p);
+    geo.setAttribute('ink', this.c);
+    geo.setAttribute('info', this.k);
+    this.geometry = geo;
+    this.mesh = mesh(parent, geo, mat);
+    this.mesh.frustumCulled = false;
+    this.n = 0;
+    this.capacity = cap;
+    this.mesh.renderOrder = 4;
+  }
+  add(x, y, z, color, opacity, w, h = w, rot = 0, dim = 0) {
+    if (this.n >= this.capacity) return;
+    const n = this.n++;
+    this.p.setXYZ(n, x, y, z);
+    this.c.setXYZW(n, color.r, color.g, color.b, opacity);
+    this.k.setXYZW(n, w, h, rot, dim);
+  }
+  send() {
+    this.geometry.instanceCount = this.n;
+    this.p.needsUpdate = this.k.needsUpdate = this.c.needsUpdate = true;
+    this.mesh.visible = this.n > 0;
+    this.n = 0;
+  }
+}
+function billboards(parent, cap, texture = glowTex(), add = true) {
+  const mat = shader(
+    `attribute vec3 pivot;attribute vec4 ink;attribute vec4 info;
+ varying vec4 rgba; varying vec2 tx;
+ void main(){
+  vec4 v=viewMatrix*vec4(pivot,1.);
+  vec2 corner=position.xy*info.xy;
+  float c=cos(info.z),s=sin(info.z);
+  v.xy+=mat2(c,s,-s,c)*corner;
+  gl_Position=projectionMatrix*v;tx=uv;
+  rgba=ink;rgba.a*=1.-smoothstep(60.,380.,-v.z);
+ }`,
+    `varying vec4 rgba; varying vec2 tx;uniform sampler2D img;
+ void main(){gl_FragColor=vec4(rgba.rgb,rgba.a*texture2D(img,tx).a);}`,
+    { img: texture },
+    { transparent: true, depthWrite: false, blending: add ? T.AdditiveBlending : T.NormalBlending },
+  );
+  mat.forceSinglePass = true;
+  return new Quads(parent, cap, mat);
+}
+function weatherUniforms() {
+  return uniforms({
+    day: 0,
+    twilight: 0,
+    mist: 0,
+    twoWay: 0,
+    wetness: 1,
+    storm: 0,
+    dusk: 0,
+    clock: 0,
+    beam: 0,
+    warning: 0,
+    fade: 0.00385,
+    lightning: 0,
+    tunnel: 0,
+    high: 0,
+    passage: 0,
+    fog: C(0x344458),
+    player: V(),
+    forward: V(0, 0, -1),
+    eye: new T.Vector4(),
+  });
+}
+function makeRoute() {
+  const root = group(scene),
+    R = weatherUniforms(),
+    tube = { ...R, passage: { value: 1 } };
+  const set = {
+    root,
+    R,
+    road: [roadShader(R), roadShader(tube)],
+    struct: [architectureShader(R), architectureShader(tube)],
+    cache: new Map(),
+    nearest: [],
+    active: [],
+    bulbs: billboards(root, 186),
+    surfaces: [],
+    lightning: 0,
+    lightningAt: 6.53,
+  };
+  for (let key of ['gas', 'parking']) {
+    set[key] = [false, true].map((advance) => signMaterial(serviceSign(key, advance)));
+  }
+  return set;
+}
+function signMaterial(map) {
+  return lit(0xffffff, 1.39, { map, alphaTest: 0.5 });
+}
+function changeRegion(set) {
+  for (const c of set.cache.values()) dropGroup(c.root, false);
+  set.cache.clear();
+  for (const signs of [set.gantries, set.signs]) if (signs) for (const mat of signs) mat.dispose();
+  set.gantries = range(4, (k) => signMaterial(gantryTex(k)));
+  set.signs = range(3, (k) => signMaterial(prefs.map ? routeSign(k, prefs.map) : roadsideSign(k)));
+  set.region = prefs.map;
+}
+function updateRoute(dt, reverse = false) {
+  const b = world,
+    s = toStation(car.s),
+    index = floor(s / 144),
+    tier = prefs.quality,
+    R = b.R;
+  if (b.region !== prefs.map) changeRegion(b);
+  const { daylight: day = 0, fog: mist = 0, twilight = 0 } = weather[prefs.weather];
+  R.day.value = day;
+  R.mist.value = mist;
+  R.twilight.value = twilight;
+  R.twoWay.value = +!!prefs.twoWay;
+  const look = reverse ? -1 : 1,
+    far = tier === 2 ? 3 : 5;
+  for (const c of b.active) c.root.visible = false;
+  b.active.length = 0;
+  b.surfaces.length = 0;
+  for (let j = -1; j <= far; j++) {
+    const n = index + look * j,
+      code = mod(n, period / 144);
+    if (!b.cache.has(code)) b.cache.set(code, chunk(b, code));
+    const piece = b.cache.get(code);
+    piece.root.visible = true;
+    piece.root.position.z = (code - n) * 144;
+    piece.extras.visible = tier !== 2 ? j <= 3 : j <= 1;
+    b.active.push(piece);
+    b.surfaces.push(piece.ground);
+    for (const a of piece.lanterns) {
+      const [x, y, z] = a.p,
+        q = z + piece.root.position.z,
+        depth = -(q + s) * look;
+      if (depth < -13 || depth > 361) continue;
+      const opacity = 0.35 * (1 - 0.64 * dusk) * (1 - 0.88 * day) * (1 + 0.72 * mist),
+        col = C(a.color),
+        size = a.scale * (1 + abs(depth) * 0.0056);
+      b.bulbs.add(x, y, q, col, opacity, size, size * 0.944);
+      if (tier !== 2) b.bulbs.add(x, y, q, col, opacity * 1.59, size * 0.88, size * 0.155);
+    }
+  }
+  b.bulbs.send();
+  if (b.cache.size > 14)
+    for (let [code, part] of b.cache) {
+      if (!part.root.visible) {
+        dropGroup(part.root, false);
+        b.cache.delete(code);
+        if (b.cache.size <= 12) break;
+      }
+    }
+  const f = routeAt(s),
+    rain = wetness * (1 - underground);
+  const pos = roadVector(f, car.x),
+    dir = V(0, 0, -1).applyEuler(model.root.rotation);
+  if (storm > 0.42 && raceTime > b.lightningAt) {
+    b.lightning = 1;
+    b.lightningAt = raceTime + 5.8 + Math.random() * 13;
+    audioMix.thunder();
+  }
+  b.lightning = max(0, b.lightning - dt * 2.45);
+  const bolt = storm * pow(b.lightning, 1.5) * (0.62 + 0.38 * cos(b.lightning * 16)) * (1 - underground);
+  const fovFog =
+    0.0037 + 0.016 * mist - 0.0014 * day + 0.00071 * rain + 0.0027 * storm - 0.00093 * dusk + 0.00115 * underground;
+  R.fog.value
+    .set(0x364a61)
+    .lerp(C(0x29364c), storm)
+    .lerp(C(0xf9ad77), dusk)
+    .lerp(C(0x687481), mist)
+    .lerp(C(0x6b6790), twilight)
+    .lerp(C(0xe0f4ff), day)
+    .lerp(C(0x512b19), underground);
+  R.fade.value = fovFog;
+  R.lightning.value = bolt;
+  R.player.value.copy(pos);
+  R.forward.value.copy(dir);
+  R.tunnel.value = underground;
+  R.wetness.value = wetness * (1 - 0.86 * underground);
+  R.dusk.value = dusk;
+  R.storm.value = storm;
+  R.clock.value = raceTime;
+  R.beam.value = car.hi ? 1 : 0;
+  R.warning.value = car.brake;
+  const delta = cam.position.clone().sub(pos);
+  R.eye.value.set(car.x + delta.x * f.cos + delta.z * f.sin, s + delta.x * f.sin - delta.z * f.cos, delta.y, f.curve);
+  const obs = b.nearest;
+  obs.length = 0;
+  for (const vehicle of flow) {
+    const distance = abs(vehicle.s - car.s);
+    if (obs.length === 10 && distance >= abs(obs[9].s - car.s)) continue;
+    let index = obs.length;
+    while (index > 0 && distance < abs(obs[index - 1].s - car.s)) {
+      if (index < 10) obs[index] = obs[index - 1];
+      index--;
+    }
+    obs[index] = vehicle;
+  }
+  for (let road of b.road) {
+    const u = road.uniforms;
+    u.carSize.value.set(car.x, s, car.psi, config().wb * 0.5);
+    for (let i = 0; i < 10; i++) {
+      const d = obs[i];
+      if (!d) {
+        u.carsNear.value[i].set(0, -9999, 0, 0);
+        continue;
+      }
+      u.carsNear.value[i].set(d.x, toStation(d.s), d.type.w * 0.5, d.type.l * 0.5);
+      u.carLight.value[i].set(d.brake > 0 ? 1 : 0, d.dir < 0 ? -1 : 1, 0, 0);
+    }
+  }
+  scene.fog.color.copy(R.fog.value);
+  scene.fog.density = fovFog;
+  sky.dome.position.copy(cam.position);
+  sky.mat.uniforms.studio.value = 0;
+  sky.mat.uniforms.time.value = elapsed;
+  sky.mat.uniforms.storm.value = storm;
+  sky.mat.uniforms.dusk.value = dusk;
+  sky.mat.uniforms.lightning.value = bolt;
+  const uniforms = sky.mat.uniforms;
+  uniforms.region.value = prefs.map;
+  uniforms.day.value = day;
+  uniforms.mist.value = mist;
+  uniforms.twilight.value = twilight;
+  sky.place(-1.31 + s * 0.00012, -14, 0.82);
+  sky.group.position.add(pos);
+  sky.group.visible = prefs.map === 0 && underground < 0.54 && !mist;
+  const pulse = 0.5 + 0.5 * cos(((s - 21) * TAU) / 36);
+  const pulse2 = 0.5 + 0.5 * cos(((s - 21) * TAU) / 12);
+  const warmth = lerp(0.54 - 0.46 * cos((s - 21) * 0.0218166), 1, underground);
+  const spot = lerp(pulse, pulse2, underground);
+  lights.hemi.color.set(0x99b4dc).lerp(C(0xffc38d), dusk).lerp(C(0xffa570), underground);
+  lights.hemi.intensity = 0.736 + 0.993 * dusk + bolt * 5.5;
+  lights.key.color.set(0xcbe4ff).lerp(C(0xffac5c), warmth);
+  lights.key.intensity = 0.694 + 2.95 * spot + 0.854 * dusk + 1.89 * underground;
+  lights.key.position.set(6 * sin((s * PI) / 36), 8, -11 * sin(((s - 21) * TAU) / 36));
+  lights.rim.color.set(0x9dadcb).lerp(C(0xffb764), dusk).lerp(C(0xff9950), underground);
+  lights.rim.intensity = 1.03 + dusk * 3.06 + bolt * 3;
+  lights.rim.position.set(-3, 4, 8);
+  scene.environmentIntensity = 0.79 + 0.49 * spot + 0.59 * dusk + day * 1.12;
+  if (day && underground < 0.98) {
+    lights.key.color.set(0xfff1d5);
+    lights.key.position.set(6, 17, -8);
+    lights.key.intensity = 3.86;
+    lights.hemi.intensity = 2.63;
+    lights.rim.intensity = 2.47;
+  }
+  if (twilight) lights.hemi.color.set(0x8676fd);
+  if (car.x > 8.5) {
+    const lightsAbove = ease(8.5, 13, car.x) * ease(82, 42, abs(pullOff(car.s).offset));
+    lights.hemi.intensity += 1.38 * lightsAbove;
+    lights.key.intensity += 1.72 * lightsAbove;
+    lights.key.color.lerp(C(0xecf6ff), lightsAbove);
+  }
+  scene.environmentRotation.y = f.heading + 0.2 * sin((s * TAU) / 72);
+  model.m.paint.envMapIntensity = 1.23 + 0.72 * spot;
+  film.uniforms.rain.value = rain * (0.69 + storm * 0.517);
+  film.uniforms.hit.value = car.shock;
+  film.uniforms.motion.value = ease(49.96, 97, car.u);
+  film.uniforms.clock.value = raceTime;
+  film.uniforms.cockpit.value = visibleView === 2 ? 1 : 0;
+  renderer.toneMappingExposure = 1.08 - 0.184 * dusk + 0.045 * underground;
+}
+
+export {
+  toStation,
+  wetLighting,
+  surfMaps,
+  tokyo,
+  makeSky,
+  RouteBatch,
+  weatherUniforms,
+  billboards,
+  Quads,
+  makeRoute,
+  updateRoute,
+};
