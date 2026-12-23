@@ -24,7 +24,7 @@ Choose the M340i or 370Z, then select the route name above the car list to open 
 | Traction control, high beams, hazards | T, F, Z |
 | Mute, pause | M, Esc or P |
 
-**Shop** opens tuning for an owned car or purchase details for a locked car. Each car has five tiers in each of five categories. The initial balance is $3,500. Close passes, speed, drafting and combos earn points. Every four points pay $1. Ending a run banks its unpaid earnings.
+**Shop** opens tuning for an owned car or purchase details for a locked car. Each car has five tiers in each of five categories. The initial balance is $3,500. Close passes, speed, drafting and combos earn points. Every ten points pay $1. Ending a run banks its unpaid earnings.
 
 Follow the blue service signs to the right. Slow below 43 km/h through the fuel bay to restore full integrity and bank earnings. Parking areas bank earnings without repairs. The first fuel bay is centered at 1.872 km and the first parking area at 4.032 km.
 

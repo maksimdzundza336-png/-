@@ -75,5 +75,6 @@ export function roadVector(f, x, y = 0, target = V()) {
   return target.set(f.x + f.cos * x - f.sin * f.slope * y, f.y + f.bank * x + y, f.z + f.sin * x + f.cos * f.slope * y);
 }
 export function roadRot(f, t, heading = 0) {
-  return t.set(f.slope, -f.heading - heading, f.bank, 'YXZ');
+  const c = cos(heading), s = sin(heading);
+  return t.set(f.slope * c + f.bank * s, -f.heading - heading, f.bank * c - f.slope * s, 'YXZ');
 }

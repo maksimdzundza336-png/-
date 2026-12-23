@@ -17,6 +17,7 @@ const defaults = {
   map: 0,
   tc: 0,
   manual: 0,
+  brakePower: 1,
   density: 46,
   trafficSpeed: 1,
   ai: 1,
@@ -63,7 +64,7 @@ export const career = {
 };
 const storeCareer = () => save('career.v2', career);
 export const money = (n) => '$' + Math.floor(n).toLocaleString('en-US');
-export const earnings = (run) => Math.floor(run.score / 4);
+export const earnings = (run) => Math.floor(run.score / 10);
 export const pending = (run) => Math.max(0, earnings(run) - (career.receipt?.id === run.id ? career.receipt.paid : 0));
 
 // A single balance/receipt write keeps a restored checkpoint from paying out twice.

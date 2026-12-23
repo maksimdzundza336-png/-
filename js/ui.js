@@ -311,6 +311,7 @@ const settingLabels = {
   trucks: ['Heavy semi-trucks', null, 'traffic'],
   police: ['Police cruisers', null, 'traffic'],
   manual: ['Transmission', ['Auto', 'Manual paddles'], 'shift'],
+  brakePower: ['Brake Power', ['LOW', 'MEDIUM', 'BEST'], 'brake'],
   tc: ['Traction control', tcModes, 'road'],
   quality: ['Graphics', qualities, 'display'],
   touch: ['Touch controls', ['Automatic', 'On', 'Off'], 'keyboard'],
@@ -392,7 +393,7 @@ function openPanel(id, back = false) {
   $('closePanel').hidden = id === 'results';
 
   if (id === 'setup') {
-    body = ['map', 'weather', 'manual', 'tc', 'auto'].map(rowHTML).join('') + trafficSettings();
+    body = ['map', 'weather', 'manual', 'brakePower', 'tc', 'auto'].map(rowHTML).join('') + trafficSettings();
     body += '<button id="moreSetup" class="menuBtn">Graphics & audio' + icon('right') + '</button>';
   } else if (id === 'shop') {
     const c = config(),
@@ -424,7 +425,7 @@ function openPanel(id, back = false) {
         (short > 0
           ? 'Earn ' + money(short) + ' more to unlock this car.'
           : 'Balance after purchase  ' + money(-short) + '.') +
-        ' Earn $1 per 4 points. Your cash is banked at the end of each run and at service stops.</p>';
+        ' Earn $1 per 10 points. Your cash is banked at the end of each run and at service stops.</p>';
       feet = actionBtn('doneBtn', 'Back') + actionBtn('buy', 'Buy ' + money(c.price), true);
     } else {
       body += categories
@@ -451,7 +452,7 @@ function openPanel(id, back = false) {
         })
         .join('');
       body +=
-        '<p class="note">Each purchase fits one tier to this car. Bank $1 per 4 points at a service stop or when you finish your run.</p>';
+        '<p class="note">Each purchase fits one tier to this car. Bank $1 per 10 points at a service stop or when you finish your run.</p>';
     }
   } else if (id === 'settings') {
     body =
@@ -499,7 +500,7 @@ function openPanel(id, back = false) {
       ' <span>·</span> Balance ' +
       money(career.cash) +
       '</div>';
-    if (!result) body += rowHTML('weather') + trafficSettings();
+    if (!result) body += rowHTML('weather') + rowHTML('brakePower') + trafficSettings();
     if (!result)
       body +=
         '<button class="menuBtn" id="showKeys">Controls' +

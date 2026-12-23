@@ -28,8 +28,10 @@ export function damage(relSpeed, direct, durability) {
 
 export function deflect(p, side, relSpeed) {
   const impulse = clamp(0.66 + relSpeed * 0.16, 0.66, 2.62);
+  // Convert the road-side normal to the car's frame without resetting its heading.
+  side *= cos(p.psi) < 0 ? -1 : 1;
   p.v = -side * impulse;
-  p.psi = -side * min(0.052, impulse * 0.023);
+  p.psi -= side * min(0.052, impulse * 0.023);
   p.yaw = -side * (0.052 + 0.053 * impulse);
   p.delta = side * min(0, p.delta * side);
   p.dx = p.u * sin(p.psi) + p.v * cos(p.psi);

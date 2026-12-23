@@ -323,7 +323,8 @@ export function renderHUD(dt) {
   ui.bar.style.transform = 'scaleX(' + comboFill + ')';
   txt(ui.speedFactor, kmh >= 100 ? 'Speed factor   ' + (kmh / 100).toFixed(1) + '×' : 'Speed factor');
   ui.speedFactor.style.color = kmh >= 100 ? '#ffe595' : '#dbe3ee';
-  ui.draftTag.hidden = car.draft < 0.116;
+  ui.draftTag.hidden = car.dir > 0 && car.draft < 0.116;
+  txt(ui.draftTag, car.dir < 0 ? 'WRONG WAY ×3' : 'Slipstream');
   const active = raceTime < run.until;
   ui.callout.style.opacity = active ? 1 : 0;
   if (active) {
