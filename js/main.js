@@ -453,6 +453,7 @@ function resetDynamics() {
     u: 25.65,
     v: 0,
     psi: 0,
+    dir: 1,
     yaw: 0,
     dx: 0,
     ds: 25.65,
@@ -533,7 +534,7 @@ function checkBay() {
   if (car.x <= 10.5 || run.lastStop === bay.id) return;
   const gas = bay.type === 'gas';
   if (!bay.active) {
-    if (bay.offset < -50 && run.sign !== bay.id) {
+    if (bay.offset * car.dir < -50 && run.sign !== bay.id) {
       run.sign = bay.id;
       showBadge((gas ? 'Fuel • repair & bank' : 'Parking • bank cash') + '   /   Below 43 km/h', 3);
     }
@@ -556,7 +557,7 @@ function stepSimulation(h = DT) {
   simTicks++;
   raceTime += h;
   if (mode === 'impact') {
-    car.s += car.u * h * 0.23;
+    car.s += car.u * cos(car.psi) * h * 0.23;
     car.psi += car.yaw * h * 0.454;
     car.yaw *= 0.956;
     car.u *= 0.966;
@@ -708,14 +709,15 @@ function changeView(dt, snap = false) {
   film.uniforms.dissolve.value = r.fade ? 1 - smooth(r.blend) : 0;
   const pan = 1 - smooth(r.blend);
 
-  const inertia = clamp((p.yaw - p.path.curve * p.u) * -0.192 - p.dx * 0.0041, -0.172, 0.172);
+  const sideSpeed = p.dx * cos(p.psi);
+  const inertia = clamp((p.yaw - p.path.curve * p.ds) * -0.192 - sideSpeed * 0.0041, -0.172, 0.172);
   if (snap) r.yaw = inertia;
   const ds = min(dt, 0.041);
   r.dyaw += (129 * (inertia - r.yaw) - 17 * r.dyaw) * ds;
   r.yaw += ds * r.dyaw;
   r.pitch = damp(r.pitch, p.pitch, 7, dt);
   r.roll = damp(r.roll, p.roll, 7, dt);
-  r.side = damp(r.side, clamp(-0.078 * p.dx, -0.54, 0.54), 6.1, dt);
+  r.side = damp(r.side, clamp(-0.078 * sideSpeed, -0.54, 0.54), 6.1, dt);
   const speed = ease(22, 98, p.u),
     hp = config().H,
     ln = config().L * 0.5;
@@ -895,6 +897,7 @@ function readRun() {
 }
 function continueRun(a) {
   car = a.car;
+  car.dir = cos(car.psi) < 0 ? -1 : 1;
   run = a.run;
   raceTime = a.raceTime;
   elapsed = a.elapsed;
@@ -919,8 +922,10 @@ function drawScene(dt = 0, first = false) {
   else {
     moveModel();
     changeView(dt, first);
-    updateRoute(dt, visibleView === 6 || visibleView === 7);
-    updateFleet(dt);
+    // The camera looks down its local -Z axis, including during view transitions.
+    const reverseView = cam.matrixWorld.elements[10] < 0;
+    updateRoute(dt, reverseView);
+    updateFleet(reverseView);
     updateMist(dt);
     updateInterior(dt);
     if (wetness > 0.014) {

@@ -56,13 +56,13 @@ for (const [map, route] of routes.entries()) {
 
 test('banking pays only new whole dollars, including after restoring an older checkpoint', () => {
   const balance = career.cash;
-  const run = { score: 11, id: 'first' };
+  const run = { score: 29, id: 'first' };
   assert.equal(bank(run), 2);
   assert.equal(bank(run), 0);
-  assert.equal(bank({ ...run, score: 4 }), 0);
+  assert.equal(bank({ ...run, score: 10 }), 0);
   run.score++;
   assert.equal(bank(run), 1);
-  assert.equal(bank({ score: 12, id: 'next' }), 3);
+  assert.equal(bank({ score: 30, id: 'next' }), 3);
   assert.equal(career.cash, balance + 6);
 });
 
@@ -73,7 +73,7 @@ test('two starters and five independent upgrade categories for each of eighteen 
   prefs.car = 2;
   assert.equal(buyCar(), false);
   assert.equal(upgrade(0), false);
-  bank({ score: 10000000, id: 'garage' });
+  bank({ score: 25000000, id: 'garage' });
   for (const c of cars) {
     prefs.car = c.id;
     const before = career.cash;

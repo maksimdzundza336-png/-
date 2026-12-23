@@ -77,7 +77,7 @@ function powertrain(h, c) {
     }
   }
   p.throttle = damp(p.throttle, demand, demand ? 12.8 : 20, h);
-  p.brake = damp(p.brake, controls.brake, controls.brake ? 16 : 12, h);
+  p.brake = damp(p.brake, controls.brake, controls.brake ? [11, 22, 32][prefs.brakePower] : 12, h);
   p.hand = damp(p.hand, controls.ebrake, 15, h);
   const targetRPM = max(c.idle + launch * p.throttle * (c.boost ? 2420 : 3610), mechanical) * (1 + 0.136 * p.driveSlip);
   p.rpm = damp(p.rpm, targetRPM, 23, h);
@@ -130,32 +130,38 @@ export function motionStep(h, roadGrip, underground) {
   p.wheel = move(
     p.wheel,
     stick,
-    h * (stick === 0 ? 8.53 : stick * p.wheel < 0 ? 10.87 : lerp(7.72, 5.85, ease(17, 81, U))),
+    h * (stick === 0 ? 8.53 : stick * p.wheel < 0 ? 14.67 : lerp(10.42, 7.9, ease(17, 81, U))),
   );
-  const rack = (0.512 * (1 + 0.878 * ease(30, 88, U))) / (1 + 0.00439 * U * U);
+  const rack = (0.691 * (1 + 0.878 * ease(30, 88, U))) / (1 + 0.00439 * U * U);
   const input = p.wheel * (0.63 + 0.37 * sqr(p.wheel));
-  const yaw0 = path.curve * U,
+  const facing = cos(p.psi),
+    curve = path.curve * facing,
+    bank = path.bank * facing - path.slope * sin(p.psi),
+    slope = path.slope * facing + path.bank * sin(p.psi);
+  const yaw0 = curve * U,
     autoReturn = 1 - pow(abs(input), 0.58),
     angle = atan2(p.v, max(U, 4));
-  const yawSlip = (U * U * path.curve + g * path.bank) / ((mu * Fz) / m);
+  const yawSlip = (U * U * curve + g * bank) / ((mu * Fz) / m);
   const roadSlip = clamp(yawSlip, -0.9, 0.9);
   const alphaEq = Math.tan(Math.asin(roadSlip) / 1.47) / 14.865;
-  const angle0 = path.curve * lr - alphaEq;
+  const angle0 = curve * lr - alphaEq;
   const counter = clamp((angle - angle0) * (tc === 0 ? 0.464 : 0.39), -0.24, 0.24);
+  // On release, align with the closer road direction, including after a U-turn.
   const correction = clamp(
-    (p.psi + angle) * max(0.423, 15.52 / max(9, U)) + (p.yaw - yaw0) * 0.043,
+    (0.5 * sin(2 * p.psi) + angle) * max(0.423, 15.52 / max(9, U)) + (p.yaw - yaw0) * 0.043,
     -rack * 1.52,
     rack * 1.52,
   );
-  const base = path.curve * c.wb + alphaEq * (14.865 / (12.57 * c.steer) - 1);
-  const delta = base + input * rack - correction * (0.212 + 0.941 * autoReturn) * (1 - p.hand * 0.72) + counter;
+  const base = curve * c.wb + alphaEq * (14.865 / (12.57 * c.steer) - 1);
+  const delta = base + input * rack - correction * 1.153 * autoReturn * (1 - p.hand * 0.72) + counter;
   p.delta = damp(p.delta, clamp(delta, -0.61, 0.61), lerp(18, 26, ease(20, 75, U)), h);
   const low = ease(0.73, 5.71, U),
     v = max(3.7, U);
   p.af = p.delta - atan((p.v + lf * p.yaw) / v);
   p.ar = -atan((p.v - lr * p.yaw) / v);
-  const brake = p.brake * Fz * (1.377 + 0.066 * c.brakes);
-  const bite = (1 + 0.036 * c.brakes) * (1 - 0.12 * p.heat);
+  const power = [0.82, 1.2, 1.5][prefs.brakePower];
+  const brake = p.brake * Fz * power * (1.377 + 0.066 * c.brakes);
+  const bite = power * (1 + 0.036 * c.brakes) * (1 - 0.12 * p.heat);
   const absF = fn * mu * 0.972 * bite,
     absR = rn * mu * 0.963 * bite;
   const brakeShare = clamp(fn / Fz + 0.036, 0.54, 0.777);
@@ -186,9 +192,9 @@ export function motionStep(h, roadGrip, underground) {
     yawAcc += clamp((angle - angle0) * (tc === 0 ? 7.55 : 3.79) - diff * abs(angle) * 7.461, -0.93, 0.93);
   }
   const air = 0.5 * 1.218 * c.cd * sqr(U) * (1 - 0.293 * p.draft);
-  const drag = air + m * g * (0.0128 + 0.003 * wetness) * ease(0.01, 1.55, U) + path.slope * m * g;
+  const drag = air + m * g * (0.0128 + 0.003 * wetness) * ease(0.01, 1.55, U) + slope * m * g;
   let ax = (front + rear - drag - fLat * sin(p.delta)) / m + p.v * p.yaw;
-  let ay = (fLat * cos(p.delta) + rLat) / m - path.bank * g;
+  let ay = (fLat * cos(p.delta) + rLat) / m - bank * g;
   const realYaw = (U * Math.tan(p.delta)) / c.wb;
   p.yaw = lerp(realYaw, clamp(p.yaw + yawAcc * h, -1.86, 1.86), low);
   p.v = lerp(realYaw * lr, p.v + (ay - p.yaw * U) * h, low);
@@ -199,7 +205,8 @@ export function motionStep(h, roadGrip, underground) {
   p.ay = damp(p.ay, lerp(realYaw * U, ay, low), 14, h);
   p.ds = ((p.u * cos(p.psi) - p.v * sin(p.psi)) * path.cos) / max(0.84, 1 - p.x * path.curve);
   p.dx = p.u * sin(p.psi) + p.v * cos(p.psi);
-  p.psi = clamp(p.psi + (p.yaw - (path.curve * p.ds) / path.cos) * h, -1.19, 1.19);
+  p.psi += (p.yaw - (path.curve * p.ds) / path.cos) * h;
+  p.dir = cos(p.psi) < 0 ? -1 : 1;
   p.x += p.dx * h;
   p.s += p.ds * h;
   p.spin = mod(p.spin + (p.u / c.r) * h * (1 + p.driveSlip * 0.26), TAU);

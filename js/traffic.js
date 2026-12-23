@@ -1020,19 +1020,18 @@ export function makeFlow() {
     rear: billboards(root, maxTraffic * 6),
   };
 }
-export function updateFleet() {
+export function updateFleet(reverseView) {
   const { layers, colors, scratch: dummy, rear, shadows, shadowMatrix, shadowScale, lightPosition } = world.fleet;
   const brake = C(0xff0b0c),
     amber = C(0xff970f),
     driving = C(0xcadfff),
     blue = C(0x2585ff);
-  const rearFacing = visibleView === 6 || visibleView === 7;
   shadows.count = 0;
   for (let k of layers) k.mesh.count = 0;
   for (const b of flow) {
-    const gap = b.s - car.s;
+    const gap = (b.s - car.s) * (reverseView ? -1 : 1);
     if (abs(gap) > drawDistance[prefs.quality]) continue;
-    if ((rearFacing && gap > 15) || (!rearFacing && gap < (visibleView === 2 ? -144 : -17))) continue;
+    if (gap < (visibleView === 2 ? -144 : -17)) continue;
     const high = abs(gap) < detailDistance[prefs.quality] && (gap > -14 || visibleView >= 6 || visibleView === 2);
     const L = layers[b.kind + (high ? 6 : 0)],
       i = L.mesh.count++,
@@ -1206,7 +1205,7 @@ export function populateTraffic() {
     }
     const offset =
       i < tail ? -42 - ((i + aiRand() * 0.6) * 120) / tail : 48 + ((i - tail + aiRand() * 0.5) * 590) / (count - tail);
-    flow.push(spawn(car.s + offset, i, prefs.twoWay && i % 2 === 0 ? -1 : 1));
+    flow.push(spawn(car.s + car.dir * offset, i, prefs.twoWay && i % 2 === 0 ? -1 : 1));
   }
 }
 function tryChange(b, d, urgent = false) {
@@ -1235,8 +1234,8 @@ export function flashBeam() {
   let leader = null,
     dist = 109;
   for (const a of flow) {
-    const d = a.s - car.s;
-    if (a.dir === 1 && abs(a.x - car.x) < 2.55 && d > 7 && d < dist) {
+    const d = (a.s - car.s) * car.dir;
+    if (a.dir === car.dir && abs(a.x - car.x) < 2.55 && d > 7 && d < dist) {
       leader = a;
       dist = d;
     }
@@ -1260,9 +1259,9 @@ function planTraffic() {
       }
     }
     const dp = (car.s - b.s) * b.dir;
-    if (b.dir === 1 && dp > 0 && abs(car.x - b.x) < (config().W + b.type.w) * 0.5 + 0.38 && dp < ahead + 5) {
+    if (b.dir === car.dir && dp > 0 && abs(car.x - b.x) < (config().W + b.type.w) * 0.5 + 0.38 && dp < ahead + 5) {
       ahead = dp - (config().L + length) * 0.5;
-      lead = car.u;
+      lead = car.ds * b.dir;
     }
     const relative = b.u - lead;
     const gap = max(3, 3 + headway * b.u * 0.768 + (b.u * relative) / 6.8);
@@ -1330,8 +1329,11 @@ export function trafficStep(h) {
       }
     }
     if (b.evade) {
-      if (b.s < car.s - b.type.l || raceTime - b.evadeAt > 4) b.evade = 0;
-      else lat = clamp(lat + b.evade * 2.14, -paved + b.type.w * 0.5, -b.type.w * 0.5);
+      if ((b.s - car.s) * b.dir > b.type.l || raceTime - b.evadeAt > 4) b.evade = 0;
+      else {
+        const edge = paved - b.type.w * 0.5;
+        lat = clamp(lat + b.evade * 2.14, -edge, edge);
+      }
     }
     const age = raceTime - b.lastHit;
     if (age < 1.6) {
@@ -1341,14 +1343,14 @@ export function trafficStep(h) {
     b.dx = damp(b.dx, clamp((lat - b.x) * 11, -3.38, 3.38), 10, h);
     b.x += b.dx * h;
     b.psi = atan2(b.dir * b.dx, max(10, b.u));
-    const dz = b.s - car.s;
-    if (b.dir > 0 && dz > 3 && dz < 62 && abs(b.x - car.x) < 1.82) {
+    const dz = (b.s - car.s) * car.dir;
+    if (b.dir === car.dir && dz > 3 && dz < 62 && abs(b.x - car.x) < 1.82) {
       best = max(best, (1 - ease(4, 61, dz)) * (1 - ease(0.4, 1.82, abs(b.x - car.x))) * (b.type.h / 1.53));
     }
     if (dz < -180 || dz > 690) {
-      const ahead = dz < -180 || b.dir < 0;
+      const ahead = dz < -180 || b.dir !== car.dir;
       const offset = ahead ? 605 + aiRand() * 51 : -133 - aiRand() * 16;
-      flow[i] = spawn(car.s + offset, b.id, b.dir);
+      flow[i] = spawn(car.s + car.dir * offset, b.id, b.dir);
     }
   }
   car.draft = damp(car.draft, clamp(best) * ease(22, 48, car.u), 3.25, h);
@@ -1449,7 +1451,7 @@ function bump(b, dx, dz, band, sw, hLen) {
   if (mode !== 'drive') return;
   if (nose) {
     p.s = b.s - along * (band + 0.045);
-    if (b.dir < 0) {
+    if (b.dir !== p.dir) {
       // Slow head-on contacts stop both vehicles. Separate the bumpers and
       // steer the other driver around us before they regain cruising speed.
       b.u = 0;
@@ -1460,8 +1462,8 @@ function bump(b, dx, dz, band, sw, hLen) {
     } else {
       // Heavier trucks exchange substantially less momentum than hatchbacks.
       const fraction = b.kind === 4 ? 0.91 : b.kind === 3 ? 0.66 : b.kind === 1 ? 0.59 : 0.52;
-      p.u = clamp(p.u - along * relSpeed * 1.08 * fraction, 0, 113);
-      b.u = max(0, b.u + along * relSpeed * 1.08 * (1 - fraction));
+      p.u = clamp(p.u - along * b.dir * relSpeed * 1.08 * fraction, 0, 113);
+      b.u = max(0, b.u + along * b.dir * relSpeed * 1.08 * (1 - fraction));
     }
   } else {
     p.x = b.x - side * (sw + 0.045);
@@ -1481,8 +1483,9 @@ export function interactions(h) {
     if (run.mult < 1.001) run.mult = 1;
   }
   const width = c.W * 0.492,
-    hLen = c.L * 0.49,
-    extent = width * abs(cos(p.psi)) + hLen * abs(sin(p.psi));
+    length = c.L * 0.49,
+    hLen = length * abs(cos(p.psi)) + width * abs(sin(p.psi)),
+    extent = width * abs(cos(p.psi)) + length * abs(sin(p.psi));
   const left = -paved + 0.094 + extent,
     right = rightEdge(p.s) - 0.094 - extent;
   if (p.x < left || p.x > right) {
@@ -1495,7 +1498,7 @@ export function interactions(h) {
       band = hLen + b.type.l * 0.5,
       sw = extent + b.type.w * 0.49;
     const overlap = band - abs(dz),
-      gain = p.u - velocity(b);
+      gain = (p.ds - velocity(b)) * p.dir;
     if (overlap > -3 && gain > 5 && !b.fly) {
       audioMix.flyby(dx, gain, b.type.h);
       b.fly = true;
@@ -1504,7 +1507,7 @@ export function interactions(h) {
       const clearance = abs(dx) - sw;
       if (clearance < b.close) {
         b.close = max(0, clearance);
-        b.wrongWay = b.dir < 0 && p.x < -width;
+        b.wrongWay = p.dir < 0 || (b.dir < 0 && p.x < -width);
       }
       if (clearance < 0 && overlap > 0) {
         bump(b, dx, dz, band, sw, hLen);
@@ -1512,10 +1515,10 @@ export function interactions(h) {
         p.x = clamp(p.x, left, right);
       }
     }
-    if (dz < -band - 0.35 && !b.passed) {
+    if (dz * p.dir < -band - 0.35 && !b.passed) {
       b.passed = true;
       if (gain > 1) awardPass(b);
-    } else if (dz > band + 14) {
+    } else if (dz * p.dir > band + 14) {
       b.passed = false;
       b.close = 999;
       b.fly = false;
@@ -1523,7 +1526,7 @@ export function interactions(h) {
     }
   }
   if (raceTime - p.bumpAt > 0.79) {
-    const wrongWay = prefs.twoWay && flow.length && p.x < -width;
+    const wrongWay = p.dir < 0 || (prefs.twoWay && flow.length && p.x < -width);
     const speedPoints = max(0, p.u * 3.6 - 100) * 0.23;
     const tow = p.draft * 38;
     run.score += (speedPoints * (wrongWay ? 3 : 1) + tow) * h * run.mult;
