@@ -28,14 +28,15 @@ export function pullOff(s) {
   const offset = s - (1872 + id * 2160);
   return { id, offset, active: abs(offset) <= 50, type: id % 2 ? 'parking' : 'gas' };
 }
-export const pumpOffsets = [-39, -25, -7, 7, 25, 39];
+export function plazaHalfLength(type) {
+  return type === 'gas' ? 40 : 80;
+}
 export function dividerWidth(s) {
   return 5 * ease(144, 80, abs(pullOff(s).offset));
 }
 export function rightEdge(s) {
   const bay = pullOff(s), d = abs(bay.offset);
-  const outer = bay.type === 'gas' ? 25 : 42;
-  return paved + 5 * ease(216, 144, d) + (outer - paved - 5) * ease(144, 80, d);
+  return paved + 5 * ease(216, 144, d) + (42 - paved - 5) * ease(144, plazaHalfLength(bay.type), d);
 }
 export function routeAt(s, out = {}) {
   const expressway = prefs.map === 1,

@@ -14,14 +14,13 @@ import {
   max,
   min,
   mod,
-  move,
-  pow,
   profile,
   sin,
   sqr,
   sqrt,
 } from './core.js';
 import { prefs, config } from './career.js';
+import { steer } from './steering.js';
 import { routeAt } from './road.js';
 import { audioMix } from './audio.js';
 import { car, raceTime, wetness, storm, visibleView, mode, controls, keyOn, lookBack } from './main.js';
@@ -29,7 +28,7 @@ import { car, raceTime, wetness, storm, visibleView, mode, controls, keyOn, look
 // Forward gears are zero-based. Keep speed as a magnitude for the drivetrain and gauges.
 function selectDirection(p, reverse) {
   p.gear = reverse ? -1 : 0;
-  p.u = p.v = p.yaw = 0;
+  p.u = p.v = p.yaw = p.throttle = 0;
   p.shift = p.shiftTime = 0.18;
   p.lastShift = raceTime;
   p.toFirst = false;
@@ -63,7 +62,7 @@ export function shiftGear(dir, manual = false) {
 }
 function powertrain(h, c) {
   const p = car;
-  if (p.u <= 0.55 && p.shift <= 0) {
+  if (p.u <= 0.08 && p.shift <= 0) {
     if (p.toFirst || (!prefs.manual && p.gear < 0 && controls.gas && !controls.brake)) selectDirection(p, false);
     else if (!prefs.manual && p.gear >= 0 && controls.brake && !controls.gas) selectDirection(p, true);
   }
@@ -76,7 +75,8 @@ function powertrain(h, c) {
   const launch = lerp(1, 0, ease(2, 11, p.u));
   const swap = reverse && !prefs.manual;
   const brake = p.toFirst ? 1 : swap ? controls.gas : controls.brake;
-  const demand = (swap ? controls.brake : controls.gas) * (1 - brake);
+  const engaging = p.shift > 0 && p.u < 0.55;
+  const demand = engaging ? 0 : (swap ? controls.brake : controls.gas) * (1 - brake);
   const lift = !c.electric && !c.van && demand < p.throttle - 0.57 && p.throttle > 0.53 && p.overrun <= 0;
   if (lift) {
     if (c.boost && p.spool > 0.29) audioMix.dump(p.spool);
@@ -97,8 +97,10 @@ function powertrain(h, c) {
       audioMix.pop(0.69);
     }
   }
-  p.throttle = damp(p.throttle, demand, c.electric ? 36 : demand ? 12.8 : 20, h);
-  p.brake = damp(p.brake, brake, brake ? [11, 22, 32][prefs.brakePower] : 12, h);
+  const response = reverse ? 4.8 : c.electric ? 22 : c.van ? 6 : 9;
+  p.throttle = damp(p.throttle, demand, brake ? 24 : demand ? response : 13, h);
+  const bite = [9, 16, 24][prefs.brakePower] * lerp(0.55, 1, ease(0, 8, p.u));
+  p.brake = damp(p.brake, brake, brake ? bite : 14, h);
   p.hand = damp(p.hand, controls.ebrake, 15, h);
   if (c.electric) {
     // Single reduction gear: constant launch torque, then a power-limited pull.
@@ -132,7 +134,9 @@ function powertrain(h, c) {
   const boostPart = 1 - 0.368 * clamp((c.boost - 0.13 * c.turbo) / 0.8) * (1 - p.spool);
   const mid = 1 + 0.021 * c.turbo * bell((p.rpm - 3700) / 1900);
   const shaft = (mid * p.throttle * boostPart * profile(c.curve, p.rpm) * c.nm * n * c.fd * 0.916) / c.r;
-  const engineBrake = (1 - p.throttle) * c.mass * (0.12 + 0.62 * sqr(p.rpm / c.limit)) * ease(1, 7, p.u);
+  // Closed-throttle drag falls away as the clutch disengages near idle.
+  const coupled = ease(c.idle * 0.91, c.idle * 1.48, mechanical) * (p.shift > 0 ? 0 : 1);
+  const engineBrake = coupled * (1 - p.throttle) * c.mass * (0.15 + 0.72 * sqr(p.rpm / c.limit)) * min(2, n);
   if (reverse) return min(shaft, c.mass * 3.8 * p.throttle) * ease(14, 12.5, p.u) * (p.shift > 0 ? 0 : 1) - engineBrake;
   return shaft * (p.shift > 0 ? 0.133 : p.cut > 0 ? 0 : 1) - engineBrake;
 }
@@ -150,52 +154,29 @@ export function motionStep(h, roadGrip, underground) {
   const U = p.u, drive = p.gear < 0 ? -1 : 1;
   const down = c.id === 11 ? 0.59 : 0.174,
     Fz = m * g + down * U * U;
-  const fn = clamp(Fz * c.weight - (m * p.ax * 0.488) / c.wb, Fz * 0.23, Fz * 0.728),
+  const cgHeight = c.van ? 0.69 : c.electric ? 0.44 : 0.488;
+  const fn = clamp(Fz * c.weight - (m * p.ax * cgHeight) / c.wb, Fz * 0.23, Fz * 0.728),
     rn = Fz - fn;
   const lf = c.wb * (1 - c.weight),
     lr = c.wb * c.weight;
   const mu = c.mu * (roadGrip + (1 - roadGrip) * c.grip * 0.098) * (1 - 0.047 * min(1, abs(p.ay) / g));
-  // Speed-sensitive steering rack + heading hold on release. No lane coordinates are sampled.
-  const stick = controls.steer,
-    releasing = drive > 0 && stick === 0,
-    steeringSpeed = ease(20, 75, U);
-  if (releasing) {
-    // Ease out of full lock while keeping small corrections short at speed.
-    const returnRate = lerp(7, 11, steeringSpeed) * (2 - abs(p.wheel));
-    p.wheel = damp(p.wheel, 0, returnRate, h);
-    if (abs(p.wheel) < 0.0001) p.wheel = 0;
-  } else {
-    const rate = stick === 0 ? 8.53 : stick * p.wheel < 0 ? 14.67 : lerp(10.42, 7.9, ease(17, 81, U));
-    p.wheel = move(p.wheel, stick, h * rate);
-  }
-  const rack = (0.691 * (1 + 0.878 * ease(30, 88, U))) / (1 + 0.00439 * U * U);
-  const input = p.wheel * (0.63 + 0.37 * sqr(p.wheel));
   const facing = cos(p.psi),
     curve = path.curve * facing,
     bank = path.bank * facing - path.slope * sin(p.psi),
     slope = path.slope * facing + path.bank * sin(p.psi);
   const yaw0 = curve * U,
-    autoReturn = 1 - pow(abs(input), 0.58),
     angle = atan2(p.v, max(U, 4));
   const yawSlip = (U * U * curve + g * bank) / ((mu * Fz) / m);
   const roadSlip = clamp(yawSlip, -0.9, 0.9);
   const alphaEq = Math.tan(Math.asin(roadSlip) / 1.47) / 14.865;
   const angle0 = curve * lr - alphaEq;
   const counter = clamp((angle - angle0) * (tc === 0 ? 0.464 : 0.39), -0.24, 0.24);
-  // On release, align with the closer road direction, including after a U-turn.
-  const correction = clamp(
-    (0.5 * sin(2 * p.psi) + angle) * max(0.423, 15.52 / max(9, U)) + (p.yaw - yaw0) * 0.043,
-    -rack * 1.52,
-    rack * 1.52,
-  );
+  // Keep the highway aid out of parking manoeuvres and turns across the road.
+  const aligned = ease(0.8, 0.99, abs(facing));
+  const correction = (sin(p.psi) * facing + angle) * max(0.423, 15.52 / max(9, U)) + (p.yaw - yaw0) * 0.043;
   const base = curve * c.wb + alphaEq * (14.865 / (12.57 * c.steer) - 1);
-  // Backing uses the low-speed bicycle model with signed wheel travel.
-  const delta = drive < 0
-    ? (input * rack) / (1 + 0.018 * U * U)
-    : base + input * rack - correction * 1.153 * autoReturn * (1 - p.hand * 0.72) + counter;
-  const rackRate = releasing ? lerp(12, 17, steeringSpeed) : lerp(18, 26, steeringSpeed);
-  p.delta = damp(p.delta, clamp(delta, -0.61, 0.61), rackRate, h);
-  const low = drive < 0 ? 0 : ease(0.73, 5.71, U),
+  steer(p, c, controls.steer, h, aligned * (base - correction * (1 - p.hand * 0.72)) + counter);
+  const dynamic = drive < 0 ? 0 : ease(1.5, 6, U),
     v = max(3.7, U);
   p.af = p.delta - atan((p.v + lf * p.yaw) / v);
   p.ar = -atan((p.v - lr * p.yaw) / v);
@@ -238,16 +219,17 @@ export function motionStep(h, roadGrip, underground) {
   }
   const air = 0.5 * 1.218 * c.cd * sqr(U) * (1 - 0.293 * p.draft);
   const drag = air + m * g * (0.0128 + 0.003 * wetness) * ease(0.01, 1.55, U) + drive * slope * m * g;
-  const ax = (front + rear - drag) / m + (drive < 0 ? 0 : p.v * p.yaw - (fLat * sin(p.delta)) / m);
+  const ax = (front + rear - drag) / m + dynamic * (p.v * p.yaw - (fLat * sin(p.delta)) / m);
   let ay = (fLat * cos(p.delta) + rLat) / m - bank * g;
-  const realYaw = (drive * U * Math.tan(p.delta)) / c.wb;
-  p.yaw = lerp(realYaw, clamp(p.yaw + yawAcc * h, -1.86, 1.86), low);
-  p.v = lerp(realYaw * lr, p.v + (ay - p.yaw * U) * h, low);
-  p.v = clamp(p.v, -max(1.23, 0.4 * U), max(1.23, 0.4 * U));
   p.u = clamp(p.u + ax * h, 0, drive < 0 ? 14 : 113 + 1.2 * c.ecu);
   if (p.u < 0.08 && p.throttle < 0.029) p.u = 0;
-  p.ax = damp(p.ax, drive * ax, 12, h);
-  p.ay = damp(p.ay, lerp(realYaw * drive * U, ay, low), 14, h);
+  // At walking pace the rear axle rolls without sideslip, including in reverse.
+  const realYaw = (drive * p.u * Math.tan(p.delta)) / c.wb;
+  p.yaw = lerp(realYaw, clamp(p.yaw + yawAcc * h, -1.86, 1.86), dynamic);
+  p.v = lerp(realYaw * (c.ax + c.wb / 2), p.v + (ay - p.yaw * U) * h, dynamic);
+  p.v = clamp(p.v, -max(1.23, 0.4 * U), max(1.23, 0.4 * U));
+  p.ax = damp(p.ax, p.u ? drive * ax : 0, 12, h);
+  p.ay = damp(p.ay, lerp(realYaw * drive * p.u, ay, dynamic), 14, h);
   p.ds = ((drive * p.u * cos(p.psi) - p.v * sin(p.psi)) * path.cos) / max(0.84, 1 - p.x * path.curve);
   p.dx = drive * p.u * sin(p.psi) + p.v * cos(p.psi);
   p.psi += (p.yaw - (path.curve * p.ds) / path.cos) * h;
@@ -255,7 +237,7 @@ export function motionStep(h, roadGrip, underground) {
   p.x += p.dx * h;
   p.s += p.ds * h;
   p.spin = mod(p.spin + ((drive * p.u) / c.r) * h * (1 + p.driveSlip * 0.26), TAU);
-  p.slip = max(abs(p.af), abs(p.ar), 0.262 * p.driveSlip, 0.31 * p.hand) * low;
+  p.slip = max(abs(p.af), abs(p.ar), 0.262 * p.driveSlip, 0.31 * p.hand) * dynamic;
   p.heat = clamp(p.heat + h * (0.65 * p.brake * ease(57.5, 69, U) - 0.088 - 0.021 * c.brakes));
   p.hi = p.beamUntil > raceTime || keyOn('KeyF');
   p.flame = max(0, p.flame - h);

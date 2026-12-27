@@ -1621,7 +1621,7 @@ export function interactions(h) {
   const divider = dividerWidth(p.s);
   const service = divider > 0 && p.x > paved + divider / 2;
   const ramp = service || (!divider && rightEdge(p.s) > paved);
-  const limits = ramp && rampLimits(p, width, length, service);
+  const limits = ramp && rampLimits(p, c.W / 2, c.L / 2, service);
   const left = service ? limits.left : -paved + 0.094 + extent,
     right = ramp ? limits.right : paved - (divider ? 0 : 0.094) - extent;
   if (p.x < left || p.x > right) {
@@ -1630,7 +1630,7 @@ export function interactions(h) {
   }
   if (service) {
     const bay = pullOff(p.s);
-    serviceContact(p, bay.offset, width, length, bay.type === 'gas' ? gasSolids : parkingSolids);
+    serviceContact(p, bay.offset, c.W / 2, c.L / 2, bay.type === 'gas' ? gasSolids : parkingSolids);
   }
   for (const b of flow) {
     const dz = b.s - p.s,

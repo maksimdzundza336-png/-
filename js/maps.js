@@ -60,8 +60,8 @@ import {
   underground,
 } from './main.js';
 
-import { bays, gasBays, pumps } from './services.js';
-import { period, underpasses, paved, rightEdge, dividerWidth, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
+import { bays, gasBays, islands, pillars, pumps, fuelLanes, shops } from './services.js';
+import { period, underpasses, paved, rightEdge, dividerWidth, pullOff, plazaHalfLength, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 /* ── SKY ── */
 // Tileable asphalt aggregate, slopes (RG), dry roughness (B) and water depth.
 function surfMaps() {
@@ -536,6 +536,7 @@ function roadShader(R) {
  }
  uniform sampler2D wearMap;
  uniform float region;
+ uniform vec3 fuelLanes;
  void main(){
  float dist=distance(cameraPosition,wp);
  vec3 v=normalize(cameraPosition-wp);
@@ -564,8 +565,9 @@ function roadShader(R) {
  float mid=stripe(s1,.082,aa)*(1.-smoothstep(3.006-da,3.006+da,dash));
  float plaza=abs(wrap(along-1872.,2160.));
  bool fuel=abs(wrap(along-1872.,4320.))<216.;
- float fork=1.-smoothstep(80.,144.,plaza);
- float extra=5.*(1.-smoothstep(144.,216.,plaza))+(fuel ? 11.51 : 28.51)*fork;
+ float divider=1.-smoothstep(80.,144.,plaza);
+ float fork=fuel ? 1.-smoothstep(${plazaHalfLength('gas').toFixed(1)},144.,plaza) : divider;
+ float extra=5.*(1.-smoothstep(144.,216.,plaza))+28.51*fork;
  float extension=x>0. ? extra : 0.;
  float curb=edge-extension;
  float ramp=smoothstep(.01,1.,extension);
@@ -576,10 +578,15 @@ function roadShader(R) {
   lines=0.;
   yellow=stripe(edge-.124,.063,aa);
  }
+ float laneDistance=100.;
  if(x>9.){
   lines=max(lines,stripe(curb-7.45,.077,aa));
-  lines=max(lines,stripe(x-9.05-5.*fork,.075,aa)*smoothstep(4.,5.,extension));
-  if(fuel && plaza<46.)lines=max(lines,stripe(abs(x-19.6)-1.68,.09,aa));
+  lines=max(lines,stripe(x-9.05-5.*divider,.075,aa)*smoothstep(4.,5.,extension));
+  if(fuel && plaza<9.){
+   vec3 offsets=abs(vec3(x)-fuelLanes);
+   laneDistance=min(offsets.x,min(offsets.y,offsets.z));
+   lines=max(lines,stripe(laneDistance-1.8,.09,aa));
+  }
  }
  float textureWear=mix(1.,.66+.34*smoothstep(.12,.48,grit.r),1.-smoothstep(19.,48.,dist));
  float marker=stripe(curb-7.775,.049,aa)*stripe(wrap(along+1.39,5.),.112,da);
@@ -587,7 +594,7 @@ function roadShader(R) {
  float crack=texture2D(depth,p*vec2(.149,.032)).b;
  float join=stripe(abs(wrap(x+crack*.052,3.7))-1.815,.014,aa);
  vec3 road=vec3(.062,.075,.088)*asphalt*(1.-.44*puddles)*(1.-.1*join);
- if(fuel && plaza<46. && abs(abs(x-19.6)-3.42)<1.68)road=mix(road,vec3(.03,.33,.235),.62);
+ if(laneDistance<1.8)road=mix(road,vec3(.03,.33,.235),.62);
  float enamel=textureWear*(.67+.33*smoothstep(.18,.39,large.r))*(1.-.33*wear.r);
  road=mix(road,vec3(.761,.789,.822),lines*enamel);
  road=mix(road,vec3(.966,.477,.044),yellow*enamel);
@@ -610,7 +617,11 @@ function roadShader(R) {
  base=mix(base,vec3(2.81,2.75,2.49),day*(1.-t));
  base+=twilight*vec3(.163,.202,.417)*(1.-t);
  base+=tint*nearLight*night*1.93;
- if(x>8. && plaza<58.)base+=vec3(1.46,1.73,1.88)*soft((x-(fuel ? 19.6 : 26.))*(fuel ? .239 : .066))*soft(plaza*.021);
+ if(x>8. && plaza<58.){
+   float canopy=soft((x-fuelLanes.y)*.085)*soft(plaza*.089);
+   float lot=soft((x-26.)*.066)*soft(plaza*.021);
+   base+=vec3(1.46,1.73,1.88)*(fuel ? canopy+.28*lot : lot);
+ }
  float radial=length(wp-player);
  float hit=headlight(wp);
  vec3 wash=mix(vec3(.845,.924,1.),vec3(.714,.852,1.),beam);
@@ -681,6 +692,7 @@ function roadShader(R) {
     {
       ...wetParams(),
       wearMap: roadWear(),
+      fuelLanes: V(...fuelLanes),
       carsNear: range(10, () => new T.Vector4(0, -9999, 0, 0)),
       carLight: range(10, () => new T.Vector4()),
       carSize: new T.Vector4(),
@@ -1060,11 +1072,12 @@ function panel(r, key, x, y, z, w, h, angle = 0) {
 }
 const plazaLight = [3.8, 5.2, 6.6], amberStrip = [3.8, 1.42, .09], redStrip = [2.4, .055, .018];
 const graphite = 0x172330, aluminum = 0xb8c4cd;
-function store(r, edge, s, gas) {
-  const m = r.fixture(edge + 1.6, s);
-  const n = gas ? 4 : 2, length = (n * 2 + 1) * 2.4 + 1;
+function store(r, s, type) {
+  const gas = type === 'gas', shop = shops[type];
+  const m = r.fixture(shop.x - shop.w / 2, s + shop.z);
+  const { sections: n, l: length } = shop;
   const accent = gas ? redStrip : [0.04, 0.67, 1.84];
-  m.rect(2.95, 1.8, 0, 5.9, 5.1, length, 0x827568, 1);
+  m.rect(shop.w / 2, 1.8, 0, shop.w, 5.1, length, 0x827568, 1);
   m.rect(2.15, -.24, 0, 7.24, .92, length + 1.3, 0xa2acb2, 1);
   m.rect(2.6, 3.87, 0, 6.96, 1.19, length + .36, graphite);
   m.rect(2.6, 4.46, 0, 7, .15, length + .42, accent, 3);
@@ -1087,59 +1100,76 @@ function store(r, edge, s, gas) {
   }
   panel(m, gas ? 'market' : 'cafe', -.904, 3.8, 0, 4.1, .93, PI / 2);
 }
-function dispenser(r, island, z, litAt) {
-  const m = r.fixture(island.x, z);
-  m.rect(0, .035, 0, island.w, .38, island.l, 0x989fa5, 1);
-  m.rect(0, .163, 0, island.w + .016, .075, island.l + .016, 0xffb52f, 9);
-  m.rect(0, 2.59, -1.41, .61, 4.96, .63, aluminum, 9);
-  m.rect(0, .7, -1.41, .69, .96, .71, graphite);
-  m.rect(0, 3.15, -1.41, .64, .63, .66, redStrip, 3);
-  m.rect(0, .74, .42, 1.01, 1.04, 1.63, 0xc43021, 9);
-  m.rect(0, .35, .42, 1.08, .21, 1.72, graphite);
-  m.rect(0, 1.85, .42, .94, 1.24, 1.63, 0xdbdfe1, 9);
-  m.rect(0, 2.51, .42, 1.11, .16, 1.88, graphite);
-  m.rect(0, 2.49, .42, 1.14, .066, 1.9, plazaLight, 3);
+function pumpIsland(r, s, { x, z, w, l }) {
+  const start = s + z - l / 2, end = start + l;
+  const left = x - w / 2, right = x + w / 2;
+  // Follow the road grade so the curb and both ends stay on the shared footprint.
+  r.ribbon(start, end, left, .225, right, .225, 0x989fa5, 1, 4);
+  for (const [low, high, color, style] of [[-.05, .145, 0x989fa5, 1], [.145, .225, 0xffb52f, 9]]) {
+    for (const edge of [left, right]) r.ribbon(start, end, edge, low, edge, high, color, style, 4);
+    for (const at of [start, end])
+      r.quad(r.point(left, low, at), r.point(right, low, at), r.point(right, high, at), r.point(left, high, at), color, style);
+  }
   for (const side of [-1, 1]) {
-    panel(m, 'display', side * .48, 1.84, .42, 1.18, .97, -side * PI / 2);
-    const hose = [[.4, 2.32], [.79, 2.16], [.92, 1.24], [.88, .63], [.77, .51], [.6, .63], [.65, 1.36]];
-    const point = ([x, y]) => [side * x, y, .42 + side * .81];
+    for (const at of [start + .44, end - .44]) {
+      const post = r.fixture(x + side * (w / 2 - .27), at);
+      post.rect(0, .76, 0, .165, 1.09, .165, 0xffae18, 9);
+      for (const y of [.98, 1.16]) post.rect(0, y, 0, .17, .087, .17, graphite);
+    }
+  }
+}
+function dispenser(r, s, { x, z, w, l }) {
+  const m = r.fixture(x, s + z);
+  m.rect(0, .74, 0, w - .07, 1.04, l - .09, 0xc43021, 9);
+  m.rect(0, .35, 0, w, .21, l, graphite);
+  m.rect(0, 1.85, 0, w - .14, 1.24, l - .09, 0xdbdfe1, 9);
+  m.rect(0, 2.51, 0, w - .03, .16, l - .02, graphite);
+  m.rect(0, 2.49, 0, w, .066, l, plazaLight, 3);
+  for (const side of [-1, 1]) {
+    panel(m, 'display', side * (w / 2 - .06), 1.84, 0, 1.18, .97, -side * PI / 2);
+    const hose = [[.4, 2.32], [.79, 2.16], [.89, 1.24], [.85, .63], [.77, .51], [.6, .63], [.65, 1.36]];
+    const point = ([u, y]) => [side * u, y, side * .81];
     for (let i = 1; i < hose.length; i++)
       m.stick(point(hose[i - 1]), point(hose[i]), .065, 0x090d10);
     m.stick(point([.65, 1.3]), point([.53, 1.64]), .14, side > 0 ? 0x0bac72 : 0xff9214, 9);
-    for (const end of [-1, 1]) {
-      m.rect(side * 1.05, .76, end * 2.4, .165, 1.09, .165, 0xffae18, 9);
-      for (const y of [.98, 1.16]) m.rect(side * 1.05, y, end * 2.4, .17, .087, .17, graphite);
-    }
-    litAt(island.x + side * 3.4, 4.51, z, 3.4, 0xfff3d6);
   }
 }
 function forecourt(r, s, litAt) {
-  const sign = r.fixture(26.97, s - 71);
+  const sign = r.fixture(43.9, s - 34);
   sign.rect(0, 1.45, 0, 2.3, 3.6, .94, graphite);
-  sign.rect(0, 6.7, 0, 3.79, 7.48, .72, aluminum);
-  sign.rect(0, 10.46, 0, 3.82, .13, .76, amberStrip, 3);
+  sign.rect(0, 6.7, 0, 3.76, 7.48, .72, aluminum);
+  sign.rect(0, 10.46, 0, 3.78, .13, .76, amberStrip, 3);
   for (const side of [-1, 1])
     panel(sign, 'prices', 0, 6.7, side * .375, 3.61, 7.3, side < 0 ? 0 : PI);
-  for (const at of [s - 32, s, s + 32]) {
-    const m = r.fixture(19.6, at);
-    m.rect(0, 5.22, 0, 12, 1.06, 26, 0xdee6e7, 9);
-    m.rect(0, 5.36, 0, 12.08, .84, 26.08, redStrip, 3);
-    m.rect(0, 4.87, 0, 12.12, .11, 26.12, amberStrip, 3);
-    m.rect(0, 4.67, 0, 11.72, .075, 25.7, 0x96a1ab, 9);
-    for (const side of [-1, 1]) {
-      panel(m, 'fuel', 0, 5.36, side * 13.06, 3.42, .81, side < 0 ? 0 : PI);
-      panel(m, 'fuel', side * 6.06, 5.36, 0, 3.42, .81, -side * PI / 2);
-      m.rect(side * 5.7, 4.61, 0, .096, .077, 25.5, plazaLight, 3);
-      for (const z of [-10, -5, 0, 5, 10]) {
-        m.rect(side * 3.4, 4.59, z, 2.19, .09, .78, graphite);
-        m.rect(side * 3.4, 4.53, z, 2, .053, .63, plazaLight, 3);
-      }
-      litAt(13.55, 5.17, at + side * 13, 1.85, 0xff471e);
-    }
+  const center = fuelLanes[1], m = r.fixture(center, s);
+  m.rect(0, 5.22, 0, 20.08, 1.06, 18.88, 0xdee6e7, 9);
+  m.rect(0, 5.36, 0, 20.16, .84, 18.96, redStrip, 3);
+  m.rect(0, 4.87, 0, 20.2, .11, 19, amberStrip, 3);
+  m.rect(0, 4.67, 0, 19.8, .075, 18.6, 0x96a1ab, 9);
+  for (const side of [-1, 1]) {
+    panel(m, 'fuel', 0, 5.36, side * 9.5, 3.42, .81, side < 0 ? 0 : PI);
+    panel(m, 'fuel', side * 10.1, 5.36, 0, 3.42, .81, -side * PI / 2);
+    m.rect(side * 9.7, 4.61, 0, .096, .077, 18.4, plazaLight, 3);
+    litAt(center - 10.1, 5.17, s + side * 9.5, 1.85, 0xff471e);
   }
-  for (const island of pumps) dispenser(r, island, s + island.z, litAt);
-  // Zebra crossing to the market entrance between the two central islands.
-  for (let x = 14.4; x < 24.5; x += .83)
+  for (const x of fuelLanes) {
+    for (const z of [-7, -3.5, 0, 3.5, 7]) {
+      m.rect(x - center, 4.59, z, 2.19, .09, .78, graphite);
+      m.rect(x - center, 4.53, z, 2, .053, .63, plazaLight, 3);
+      if (abs(z) === 7) litAt(x, 4.51, s + z, 3.4, 0xfff3d6);
+    }
+    for (const dz of [-13, 13]) arrow(r, x, s + dz);
+  }
+  for (const island of islands) pumpIsland(r, s, island);
+  for (const { x, z, w, l } of pillars) {
+    const pillar = r.fixture(x, s + z);
+    pillar.rect(0, 2.59, 0, w - .08, 4.96, l - .08, aluminum, 9);
+    pillar.rect(0, .7, 0, w, .96, l, graphite);
+    pillar.rect(0, 3.15, 0, w - .05, .63, l - .05, redStrip, 3);
+  }
+  for (const pump of pumps) dispenser(r, s, pump);
+  // Pedestrian crossing from the canopy to the shop, clear of the fuel lanes.
+  for (let x = 34.2; x < 41; x += .83)
     r.ribbon(s - 1.5, s + 1.5, x, .027, x + .39, .027, 0xe3e4d9, 9);
 }
 function paintBays(r, s, spaces) {
@@ -1163,12 +1193,13 @@ function arrow(r, x, z) {
   r.quad(p(-.98, .29), p(.98, .29), p(.02, 1.75), p(-.02, 1.75), 0xe2e7e3, 9);
 }
 function servicePlaza(set, root, r, s, litAt) {
-  const gas = pullOff(s).type === 'gas', edge = rightEdge(s);
-  r.ribbon(s - 80, s + 80, edge, -.05, edge + 8, -.05, 0x3e4449, 1, 40);
-  r.ribbon(s - 80, s + 80, edge, -.064, edge, .19, 0xd6b269, 9, 40);
-  r.ribbon(s - 80, s + 80, edge, .19, edge + 1.65, .19, 0xbbbab1, 1, 40);
-  for (let z = s - 78; z < s + 80; z += 4) r.rect(edge + .15, .192, z, .26, .035, 1.98, graphite, 9);
-  for (const dz of [-64, -34, 30, 66]) {
+  const { type } = pullOff(s), gas = type === 'gas', edge = rightEdge(s);
+  const half = plazaHalfLength(type), start = s - half, end = s + half;
+  r.ribbon(start, end, edge, -.05, edge + 8, -.05, 0x3e4449, 1, half / 2);
+  r.ribbon(start, end, edge, -.064, edge, .19, 0xd6b269, 9, half / 2);
+  r.ribbon(start, end, edge, .19, edge + 1.65, .19, 0xbbbab1, 1, half / 2);
+  for (let z = start + 2; z < end; z += 4) r.rect(edge + .15, .192, z, .26, .035, 1.98, graphite, 9);
+  for (const dz of gas ? [-23, 23] : [-64, -34, 30, 66]) {
     const z = s + dz;
     const m = r.fixture(edge + .25, z);
     m.rect(0, 3.96, 0, .17, 8.1, .17, aluminum);
@@ -1179,13 +1210,13 @@ function servicePlaza(set, root, r, s, litAt) {
     m.rect(-5.6, 7.76, 0, 1.96, .073, .55, plazaLight, 3);
     litAt(edge - 5.35, 7.7, z, 3.6, 0xc0ddff);
   }
-  store(r, edge, s, gas);
+  store(r, s, type);
   paintBays(r, s, gas ? gasBays : bays);
-  for (const dz of [-74, -48, 48, 74]) arrow(r, 16.1, s + dz);
   if (gas) {
     forecourt(r, s, litAt);
-    for (const dz of [-49, 49]) arrow(r, 23, s + dz);
+    for (const dz of [-70, -36, 36, 70]) arrow(r, fuelLanes[0], s + dz);
   } else {
+    for (const dz of [-74, -48, 48, 74]) arrow(r, 16.1, s + dz);
     for (const dz of [3, 25, 47, 68]) arrow(r, 30.2, s + dz);
     for (const dz of [-61, 10, 59]) {
       const m = r.fixture(edge + .38, s + dz);
@@ -1606,7 +1637,8 @@ function chunk(set, n) {
           r.quad(main(z, 0.76), island(z, 0.76), island(z + 4, 0.76), main(z + 4, 0.76), 0x405345);
           r.rect(paved + dividerWidth(z) / 2, 0.8, z, 0.13, 0.08, 0.22, amber, 3);
         }
-        if (abs(pullOff(z + 2).offset) < 80) continue;
+        const plaza = pullOff(z + 2);
+        if (abs(plaza.offset) < plazaHalfLength(plaza.type)) continue;
         const rail = (s, h) => r.point(rightEdge(s) + 0.07, h, s);
         r.quad(rail(z, -0.15), rail(z + 4, -0.15), rail(z + 4, 0.89), rail(z, 0.89), 0x8c969f, 1);
         r.quad(rail(z, 0.865), rail(z + 4, 0.865), rail(z + 4, 0.94), rail(z, 0.94), light);
