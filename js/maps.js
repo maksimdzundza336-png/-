@@ -60,7 +60,7 @@ import {
   underground,
 } from './main.js';
 
-import { bays, parked, pumps } from './services.js';
+import { bays, gasBays, pumps } from './services.js';
 import { period, underpasses, paved, rightEdge, dividerWidth, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 /* ── SKY ── */
 // Tileable asphalt aggregate, slopes (RG), dry roughness (B) and water depth.
@@ -699,12 +699,19 @@ function architectureShader(R) {
     structVert,
     wetLighting +
       `varying vec3 shapeCol,nrm; varying float style;
- uniform sampler2D concrete;uniform sampler2D panes;uniform sampler2D pine;
+ uniform sampler2D concrete;uniform sampler2D panes;uniform sampler2D pine;uniform sampler2D plaza;
  void main(){
  float d=distance(cameraPosition,wp);
  vec3 col=shapeCol;float t=passage;
  float H=dot(normalize(nrm),vec3(.438,.862,.284));
- if(style>8.5){
+ if(style>9.5){
+   col*=texture2D(plaza,tx).rgb;
+   if(style>10.5){
+     vec3 view=normalize(cameraPosition-wp);
+     float sheen=pow(1.-abs(dot(normalize(nrm),view)),3.);
+     col=mix(col,fog+vec3(.095,.155,.195),.11+sheen*.48);
+   }
+ }else if(style>8.5){
    col*=(1.12+.52*max(0.,H))*vec3(.77,.93,1.13);
  }else if(style>7.5){
    vec4 tree=texture2D(pine,tx);
@@ -753,7 +760,7 @@ function architectureShader(R) {
  }
  gl_FragColor=vec4(fogAt(d,col),1.);
  }`,
-    { concrete: parkingWall(), panes: windowAtlas(), pine: pineTexture() },
+    { concrete: parkingWall(), panes: windowAtlas(), pine: pineTexture(), plaza: plazaAtlas() },
   );
   Object.assign(m.uniforms, R);
   return m;
@@ -831,11 +838,21 @@ class RouteBatch {
     }
     return [f.x + x * f.cos, f.y + y + x * f.bank, f.z + x * f.sin];
   }
-  quad(a, b, c, d, col, id = 0, u = 1, v = 1) {
+  // Rigid fixtures share the tile's buffers. Keep every part in the same
+  // horizontal frame so panels stay flush on grades and banked turns.
+  fixture(x, z) {
+    const [cx, cy, cz] = this.point(x, 0, z);
+    const f = this.path.get(z);
+    const local = Object.create(this);
+    local.path = { get: () => f };
+    local.point = (u, y, v) => [cx + u * f.cos + v * f.sin, cy + y, cz + u * f.sin - v * f.cos];
+    return local;
+  }
+  quad(a, b, c, d, col, id = 0, u = 1, v = 1, left = 0, bottom = 0) {
     const first = this.pos.length / 3;
     const tint = typeof col === 'number' ? (this.colors[col] ??= C(col).toArray()) : col;
     this.pos.push(...a, ...b, ...c, ...d);
-    this.uv.push(0, 0, u, 0, u, v, 0, v);
+    this.uv.push(left, bottom, u, bottom, u, v, left, v);
     this.tint.push(...tint, ...tint, ...tint, ...tint);
     this.id.push(id, id, id, id);
     this.idx.push(first, first + 1, first + 2, first + 2, first + 3, first);
@@ -973,181 +990,218 @@ function serviceSign(type, advance) {
     }),
   );
 }
-function servicePlaza(set, root, r, s, litAt) {
-  const gas = pullOff(s).type === 'gas',
-    warm = [5.8, 3.8, 1.3],
-    white = [3.8, 5.2, 6.6],
-    red = [4.2, 0.14, 0.016];
-  const edge = rightEdge(s);
-  r.ribbon(s - 80, s + 80, edge, -0.05, edge + 8, -0.05, 0x3e4449, 1, 40);
-  r.ribbon(s - 80, s + 80, edge, -0.064, edge, 0.19, 0xd6b269, 9, 40);
-  r.ribbon(s - 80, s + 80, edge, 0.19, edge + 0.24, 0.19, 0xbbbab1, 9, 40);
-  for (let z = s - 78; z < s + 80; z += 4) r.rect(edge + 0.158, 0.186, z, 0.258, 0.035, 1.98, 0x252628, 9);
-  for (let z = s - 66; z < s + 80; z += 33) {
-    r.rect(edge + 0.13, 3.96, z, 0.17, 8.1, 0.17, 0x646873);
-    r.rect(edge - 2.91, 8, z, 6.16, 0.17, 0.24, 0x666871);
-    r.rect(edge - 5.3, 7.89, z, 1.9, 0.14, 0.55, white, 3);
-    litAt(edge - 5.3, 7.82, z, 3.6, 0xc0ddff);
+// One shared atlas keeps the signs, interiors and dispenser faces in the tile draw.
+const panels = {
+  prices: [0, 0, 384, 768], parking: [0, 768, 256, 256],
+  fuel: [384, 0, 640, 160], market: [384, 160, 640, 160], cafe: [384, 320, 640, 160],
+  shelf: [384, 480, 512, 544], entry: [896, 480, 384, 544], display: [1024, 0, 512, 416],
+};
+function plazaAtlas() {
+  return cached('plaza', () => makeTex(1536, 1024, (p) => {
+    const red = '#dd301e', gold = '#ffbb31', dark = '#0d1d2c';
+    const fill = (x, y, w, h, color) => {
+      p.fillStyle = color;
+      p.fillRect(x, y, w, h);
+    };
+    const label = (txt, x, y, size, color) => textCenter(p, txt, x, y, size, 'Barlow, sans-serif', color, 900);
+    fill(0, 0, 1536, 1024, dark);
+    fill(0, 0, 384, 190, red);
+    fill(0, 184, 384, 12, gold);
+    label('APEX', 192, 85, 108);
+    label('F U E L', 192, 155, 37);
+    for (const [i, name] of ['REGULAR', 'PREMIUM', 'DIESEL'].entries()) {
+      const y = 226 + i * 157;
+      label(name, 192, y, 36);
+      label(['1.699', '1.899', '1.569'][i], 192, y + 75, 102, i === 2 ? '#61ffd0' : gold);
+      fill(22, y + 135, 340, 2, '#56758a');
+    }
+    label('OPEN 24 H', 192, 727, 45);
+    fill(0, 768, 256, 256, '#145db6');
+    label('P', 128, 908, 226);
+    fill(384, 0, 640, 160, red);
+    label('APEX', 704, 83, 149);
+    label('MARKET', 704, 242, 125);
+    label('CAFE 24', 704, 404, 119, gold);
+    fill(1050, 24, 460, 164, '#b7e3de');
+    label('0.00 L', 1280, 101, 104, dark);
+    label('SELECT GRADE', 1280, 239, 40);
+    for (let i = 0; i < 3; i++) {
+      fill(1050 + i * 158, 284, 140, 98, [red, gold, '#32a98e'][i]);
+      label(['91', '95', 'D'][i], 1120 + i * 158, 338, 69);
+    }
+    // Lit refrigerator cases and a recessed entry behind reflective glass.
+    const rand = randomSeed(324);
+    fill(384, 480, 896, 544, '#779295');
+    fill(384, 480, 896, 93, '#ffdda3');
+    fill(410, 510, 453, 16, 'white');
+    fill(926, 510, 323, 16, 'white');
+    for (let y = 596; y < 1010; y += 84) {
+      fill(384, y, 512, 78, '#374d53');
+      for (let j = 0; j < 20; j++) {
+        const h = 33 + rand() * 29;
+        fill(390 + j * 25, y + 70 - h, 21, h, ['#e0aa63', '#a5bcce', '#b14832', '#e7e3c2'][floor(rand() * 4)]);
+        fill(390 + j * 25, y + 49, 21, 11, '#e9dac3');
+      }
+      fill(384, y + 72, 512, 9, '#fff9cb');
+    }
+    fill(897, 582, 383, 442, '#30495b');
+    fill(954, 627, 266, 90, red);
+    label('OPEN', 1087, 674, 68);
+    fill(897, 808, 383, 17, gold);
+  }));
+}
+function panel(r, key, x, y, z, w, h, angle = 0) {
+  const [u, v, width, height] = panels[key];
+  const point = (a, b) => r.point(x + a * w * cos(angle), y + b * h, z - a * w * sin(angle));
+  const glass = key === 'shelf' || key === 'entry';
+  r.quad(point(-.5, -.5), point(.5, -.5), point(.5, .5), point(-.5, .5),
+    glass ? [1.1, 1.17, 1.2] : [1.9, 1.9, 1.9], glass ? 11 : 10,
+    (u + width - 2) / 1536, 1 - (v + 2) / 1024, (u + 2) / 1536, 1 - (v + height - 2) / 1024);
+}
+const plazaLight = [3.8, 5.2, 6.6], amberStrip = [3.8, 1.42, .09], redStrip = [2.4, .055, .018];
+const graphite = 0x172330, aluminum = 0xb8c4cd;
+function store(r, edge, s, gas) {
+  const m = r.fixture(edge + 1.6, s);
+  const n = gas ? 4 : 2, length = (n * 2 + 1) * 2.4 + 1;
+  const accent = gas ? redStrip : [0.04, 0.67, 1.84];
+  m.rect(2.95, 1.8, 0, 5.9, 5.1, length, 0x827568, 1);
+  m.rect(2.15, -.24, 0, 7.24, .92, length + 1.3, 0xa2acb2, 1);
+  m.rect(2.6, 3.87, 0, 6.96, 1.19, length + .36, graphite);
+  m.rect(2.6, 4.46, 0, 7, .15, length + .42, accent, 3);
+  m.rect(2.6, 4.28, 0, 7, .052, length + .42, amberStrip, 3);
+  m.rect(-.71, 3.26, 0, .18, .075, length, [3.7, 2.94, 1.85], 3);
+  for (let i = -n; i <= n; i++) {
+    const z = i * 2.4;
+    panel(m, i ? 'shelf' : 'entry', -.05, 1.77, z, 2.4, 3, PI / 2);
+    m.rect(-.1, 1.76, z - 1.2, .18, 3.07, .09, graphite);
+    m.rect(-.09, 2.8, z, .12, .08, 2.4, graphite);
+    if (i) m.rect(-.1, .42, z, .22, .4, 2.4, graphite);
   }
+  m.rect(-.1, 1.76, (n + .5) * 2.4, .18, 3.07, .09, graphite);
+  m.rect(-.12, 1.55, 0, .13, 2.6, .07, aluminum);
+  for (const side of [-1, 1]) {
+    m.rect(-.2, 1.37, side * .17, .08, .79, .06, aluminum);
+    m.rect(-.65, .77, side * 1.65, .16, 1.1, .16, graphite);
+    m.rect(-.65, 1.24, side * 1.65, .17, .1, .17, amberStrip, 3);
+    panel(m, gas ? 'market' : 'cafe', 2.55, 3.8, side * (length / 2 + .2), 4.1, .93, side < 0 ? 0 : PI);
+  }
+  panel(m, gas ? 'market' : 'cafe', -.904, 3.8, 0, 4.1, .93, PI / 2);
+}
+function dispenser(r, island, z, litAt) {
+  const m = r.fixture(island.x, z);
+  m.rect(0, .035, 0, island.w, .38, island.l, 0x989fa5, 1);
+  m.rect(0, .163, 0, island.w + .016, .075, island.l + .016, 0xffb52f, 9);
+  m.rect(0, 2.59, -1.41, .61, 4.96, .63, aluminum, 9);
+  m.rect(0, .7, -1.41, .69, .96, .71, graphite);
+  m.rect(0, 3.15, -1.41, .64, .63, .66, redStrip, 3);
+  m.rect(0, .74, .42, 1.01, 1.04, 1.63, 0xc43021, 9);
+  m.rect(0, .35, .42, 1.08, .21, 1.72, graphite);
+  m.rect(0, 1.85, .42, .94, 1.24, 1.63, 0xdbdfe1, 9);
+  m.rect(0, 2.51, .42, 1.11, .16, 1.88, graphite);
+  m.rect(0, 2.49, .42, 1.14, .066, 1.9, plazaLight, 3);
+  for (const side of [-1, 1]) {
+    panel(m, 'display', side * .48, 1.84, .42, 1.18, .97, -side * PI / 2);
+    const hose = [[.4, 2.32], [.79, 2.16], [.92, 1.24], [.88, .63], [.77, .51], [.6, .63], [.65, 1.36]];
+    const point = ([x, y]) => [side * x, y, .42 + side * .81];
+    for (let i = 1; i < hose.length; i++)
+      m.stick(point(hose[i - 1]), point(hose[i]), .065, 0x090d10);
+    m.stick(point([.65, 1.3]), point([.53, 1.64]), .14, side > 0 ? 0x0bac72 : 0xff9214, 9);
+    for (const end of [-1, 1]) {
+      m.rect(side * 1.05, .76, end * 2.4, .165, 1.09, .165, 0xffae18, 9);
+      for (const y of [.98, 1.16]) m.rect(side * 1.05, y, end * 2.4, .17, .087, .17, graphite);
+    }
+    litAt(island.x + side * 3.4, 4.51, z, 3.4, 0xfff3d6);
+  }
+}
+function forecourt(r, s, litAt) {
+  const sign = r.fixture(26.97, s - 71);
+  sign.rect(0, 1.45, 0, 2.3, 3.6, .94, graphite);
+  sign.rect(0, 6.7, 0, 3.79, 7.48, .72, aluminum);
+  sign.rect(0, 10.46, 0, 3.82, .13, .76, amberStrip, 3);
+  for (const side of [-1, 1])
+    panel(sign, 'prices', 0, 6.7, side * .375, 3.61, 7.3, side < 0 ? 0 : PI);
+  for (const at of [s - 32, s, s + 32]) {
+    const m = r.fixture(19.6, at);
+    m.rect(0, 5.22, 0, 12, 1.06, 26, 0xdee6e7, 9);
+    m.rect(0, 5.36, 0, 12.08, .84, 26.08, redStrip, 3);
+    m.rect(0, 4.87, 0, 12.12, .11, 26.12, amberStrip, 3);
+    m.rect(0, 4.67, 0, 11.72, .075, 25.7, 0x96a1ab, 9);
+    for (const side of [-1, 1]) {
+      panel(m, 'fuel', 0, 5.36, side * 13.06, 3.42, .81, side < 0 ? 0 : PI);
+      panel(m, 'fuel', side * 6.06, 5.36, 0, 3.42, .81, -side * PI / 2);
+      m.rect(side * 5.7, 4.61, 0, .096, .077, 25.5, plazaLight, 3);
+      for (const z of [-10, -5, 0, 5, 10]) {
+        m.rect(side * 3.4, 4.59, z, 2.19, .09, .78, graphite);
+        m.rect(side * 3.4, 4.53, z, 2, .053, .63, plazaLight, 3);
+      }
+      litAt(13.55, 5.17, at + side * 13, 1.85, 0xff471e);
+    }
+  }
+  for (const island of pumps) dispenser(r, island, s + island.z, litAt);
+  // Zebra crossing to the market entrance between the two central islands.
+  for (let x = 14.4; x < 24.5; x += .83)
+    r.ribbon(s - 1.5, s + 1.5, x, .027, x + .39, .027, 0xe3e4d9, 9);
+}
+function paintBays(r, s, spaces) {
+  for (const bay of spaces) {
+    const x = bay.x - bay.depth / 2, z = s + bay.z - bay.pitch / 2;
+    const color = bay.truck ? 0xffbf43 : 0xe6eff4;
+    const line = at => r.ribbon(at - .065, at + .065, x, .026, x + bay.depth, .026, color, 9);
+    line(z);
+    if (bay.last) line(z + bay.pitch);
+    const back = bay.x - bay.facing * bay.depth / 2;
+    r.ribbon(z, z + bay.pitch, back - .065, .026, back + .065, .026, color, 9, 2);
+    const stop = bay.stop;
+    const m = r.fixture(stop.x, s + stop.z);
+    m.rect(0, .09, 0, stop.w, .22, stop.l, 0x4b5157, 1);
+    for (const side of [-1, 1]) m.rect(0, .16, side * stop.l * .31, stop.w + .01, .1, stop.l * .22, 0xffbf31, 9);
+  }
+}
+function arrow(r, x, z) {
+  const p = (dx, dz) => r.point(x + dx, .026, z + dz);
+  r.ribbon(z - 1.65, z + .32, x - .18, .026, x + .18, .026, 0xe2e7e3, 9);
+  r.quad(p(-.98, .29), p(.98, .29), p(.02, 1.75), p(-.02, 1.75), 0xe2e7e3, 9);
+}
+function servicePlaza(set, root, r, s, litAt) {
+  const gas = pullOff(s).type === 'gas', edge = rightEdge(s);
+  r.ribbon(s - 80, s + 80, edge, -.05, edge + 8, -.05, 0x3e4449, 1, 40);
+  r.ribbon(s - 80, s + 80, edge, -.064, edge, .19, 0xd6b269, 9, 40);
+  r.ribbon(s - 80, s + 80, edge, .19, edge + 1.65, .19, 0xbbbab1, 1, 40);
+  for (let z = s - 78; z < s + 80; z += 4) r.rect(edge + .15, .192, z, .26, .035, 1.98, graphite, 9);
+  for (const dz of [-64, -34, 30, 66]) {
+    const z = s + dz;
+    const m = r.fixture(edge + .25, z);
+    m.rect(0, 3.96, 0, .17, 8.1, .17, aluminum);
+    m.rect(0, .77, 0, .35, 1.2, .35, graphite);
+    m.rect(-3, 8, 0, 6.16, .17, .24, aluminum);
+    m.stick([0, 6.8, 0], [-2.56, 8, 0], .13, aluminum);
+    m.rect(-5.6, 7.91, 0, 2.14, .24, .73, graphite);
+    m.rect(-5.6, 7.76, 0, 1.96, .073, .55, plazaLight, 3);
+    litAt(edge - 5.35, 7.7, z, 3.6, 0xc0ddff);
+  }
+  store(r, edge, s, gas);
+  paintBays(r, s, gas ? gasBays : bays);
+  for (const dz of [-74, -48, 48, 74]) arrow(r, 16.1, s + dz);
   if (gas) {
-    // Backlit market frontage, mullions and a band of illuminated shelf signs.
-    r.rect(29, 2.1, s, 7, 5, 42, 0xd9c9a8);
-    for (let k = -6; k <= 6; k++) {
-      const z = s + k * 3;
-      r.rect(25.4, 1.79, z, 0.21, 3, 2.82, [0.38, 0.68, 0.81], 3);
-      r.rect(25.28, 1.28, z, 0.035, 0.21, 2.82, [0.2, 0.23, 0.25], 3);
-      r.rect(25.26, 3.66, z, 0.106, 0.4, 3, red, 3);
-      r.rect(25.25, 4.05, z, 0.19, 0.32, 3, warm, 3);
-    }
-    for (let at of [s - 32, s, s + 32]) {
-      r.rect(19.6, 5.06, at, 12, 0.67, 26, 0xd4e1e4);
-      r.rect(19.6, 5.19, at, 12.08, 0.22, 26.07, red, 3);
-      r.rect(19.6, 4.97, at, 12.07, 0.095, 26.08, warm, 3);
-      for (const end of [-1, 1]) {
-        litAt(13.55, 5.17, at + end * 13, 1.85, 0xff471e);
-        litAt(25.6, 5.17, at + end * 13, 1.85, 0xff471e);
-      }
-    }
-    for (const island of pumps) {
-      const z = s + island.z;
-      r.rect(island.x, 0.125, z, island.w, 0.32, island.l, 0x9da7ac);
-      r.rect(20.45, 2.47, z, 0.49, 4.65, 1, 0xdee5e9);
-      r.rect(19, 0.94, z, 0.81, 1.49, 1.53, 0xb01915);
-      r.rect(19, 1.87, z, 0.71, 0.88, 1.44, 0xd2d9df);
-      r.rect(18.632, 1.86, z, 0.04, 0.52, 0.93, [0.1, 0.42, 0.46], 3);
-      r.rect(19, 2.37, z, 0.84, 0.12, 1.58, white, 3);
-      r.stick([18.8, 2.1, z + 0.63], [18.42, 0.66, z + 0.89], 0.087, 0x131b20);
-      r.stick([18.42, 0.66, z + 0.89], [18.5, 1.49, z + 0.47], 0.087, 0x131b20);
-      r.rect(19.6, 4.68, z, 10.8, 0.091, 0.418, white, 3);
-      for (const x of [16.2, 23]) litAt(x, 4.6, z, 4.5, 0xfff3d6);
-    }
+    forecourt(r, s, litAt);
+    for (const dz of [-49, 49]) arrow(r, 23, s + dz);
   } else {
-    // Keep the through aisle and both cross aisles clear of posts and furniture.
-    r.ribbon(s - 80, s + 80, edge, 0.17, edge, 0.89, 0x79899b, 1, 40);
-    for (let z = s - 80; z <= s + 80; z += 8) r.rect(edge, 0.91, z, 0.12, 0.045, 0.44, white, 3);
-    for (const bay of bays) {
-      const x = bay.x - bay.depth / 2, z = s + bay.z - bay.pitch / 2;
-      const color = bay.truck ? 0xffb431 : 0xe6eff4;
-      // Use surface-following strips rather than flat decals on banked road tiles.
-      r.ribbon(z, z + 0.13, x, 0.026, x + bay.depth, 0.026, color, 9);
-      r.ribbon(z, z + bay.pitch, x + bay.depth - 0.15, 0.026, x + bay.depth, 0.026, color, 9, 2);
-      r.ribbon(z, z + bay.pitch, x, 0.026, x + 0.31, 0.026, bay.truck ? 0xffac17 : 0x3bafff, 9, 2);
-      if (bay.z > (bay.truck ? -15 : 58)) {
-        const end = z + bay.pitch;
-        r.ribbon(end, end + 0.13, x, 0.026, x + bay.depth, 0.026, color, 9);
-      }
+    for (const dz of [3, 25, 47, 68]) arrow(r, 30.2, s + dz);
+    for (const dz of [-61, 10, 59]) {
+      const m = r.fixture(edge + .38, s + dz);
+      m.rect(0, 1.4, 0, .11, 2.8, .11, aluminum);
+      m.rect(0, 3.1, 0, .16, 1.59, 1.59, aluminum);
+      panel(m, 'parking', -.09, 3.1, 0, 1.47, 1.47, PI / 2);
     }
-    const paints = [0x37649e, 0xb8c5d1, 0xbb2920, 0xe6e2cf, 0x887141];
-    parked.forEach((v, i) => {
-      const paint = paints[i % paints.length];
-      if (v.truck) parkedSemi(r, v, s + v.z, paint);
-      else parkedCoupe(r, v.x, s + v.z, paint, i % 2);
-    });
     for (const [i, z] of [s - 62, s + 5].entries()) {
       // Signs cantilever over the entry aisle from the concrete divider.
       r.rect(13.22, 3.62, z, 0.2, 7.24, 0.2, 0x697b83);
       r.rect(17.38, 7.17, z, 8.48, 0.16, 0.18, 0x8397a5);
-      r.rect(18.42, 7.29, z, 6.31, 0.08, 0.25, white, 3);
+      r.rect(18.42, 7.29, z, 6.31, 0.08, 0.25, plazaLight, 3);
       makeBoard(root, z - 0.14, 18.42, 6.29, 6.24, 1.8, set.bayLabels[i]);
       litAt(18.42, 7.34, z, 2.34, 0xc2e3ff);
     }
   }
-}
-function parkedSemi(r, vehicle, z, paint) {
-  const x = vehicle.x, dark = 0x11171e, steel = 0x98a4b1;
-  const box = (dx, h, dz, w, height, depth, color, mode = 0) =>
-    r.rect(x + dx, h, z + dz, w, height, depth, color, mode);
-  // Cab, aerodynamic roof cap, glazing, mirrors, grille and running lights.
-  box(0, 0.068, 0, vehicle.w, 0.055, vehicle.l, 0x080b11);
-  box(-4.88, 0.86, 0, 7.54, 0.56, 2.27, dark);
-  box(-6.87, 1.65, 0, 3.5, 2.2, 2.48, paint);
-  box(-6.68, 3.12, 0, 3.04, 1.05, 2.46, paint);
-  box(-8.63, 2.29, 0, 0.05, 0.99, 2.22, 0x17293e, 9);
-  box(-8.64, 1.21, 0, 0.09, 0.89, 1.56, dark);
-  for (let j = 0; j < 5; j++) box(-8.695, 0.88 + j * 0.17, 0, 0.025, 0.039, 1.47, steel);
-  box(1.9, 2.57, 0, 13.56, 2.73, vehicle.l, 0xcad0d5);
-  box(1.9, 1.06, 0, 13.55, 0.31, 2.41, 0x354250);
-  for (const side of [-1, 1]) {
-    box(-7.64, 2.32, side * 1.25, 1.32, 1.04, 0.04, 0x13202a, 9);
-    box(-8.45, 2.36, side * 1.36, 0.27, 0.48, 0.17, dark);
-    box(-8.68, 0.88, side * 0.993, 0.054, 0.155, 0.39, [1.9, 2.4, 3.2], 3);
-    box(1.9, 2.82, side * 1.297, 13.54, 0.37, 0.02, paint);
-    for (let j = 0; j <= 12; j++) {
-      box(-4.8 + j * 1.12, 2.54, side * 1.314, 0.046, 2.71, 0.055, steel);
-      if (j % 3 === 0) box(-4.8 + j * 1.12, 1.15, side * 1.31, 0.15, 0.066, 0.048, [3.7, 1.23, 0.14], 3);
-    }
-    for (const axle of [-7.48, -3.96, -2.71, 5.31, 6.54, 7.77]) {
-      const rim = (k, radius, offset) => r.point(x + axle + radius * cos(k * TAU / 12),
-        0.51 + radius * sin(k * TAU / 12), z + side * offset);
-      for (let j = 0; j < 12; j++) {
-        r.quad(rim(j, .51, .89), rim(j + 1, .51, .89), rim(j + 1, .51, 1.27), rim(j, .51, 1.27), dark);
-        r.quad(rim(j, .51, 1.27), rim(j + 1, .51, 1.27), rim(j + 1, .305, 1.27), rim(j, .305, 1.27), dark);
-        r.quad(rim(j, .305, 1.27), rim(j + 1, .305, 1.27), rim(j + 1, 0, 1.27), rim(j, 0, 1.27), steel, 9);
-      }
-    }
-  }
-}
-function parkedCoupe(r, center, z, col, wing) {
-  // Widebody cross sections face the parking aisle, with smoked glass and polished rims.
-  const dark = 0x172130;
-  const shell = [
-    [-2.28, 0.49, 0.86],
-    [-1.91, 0.728, 1],
-    [-0.79, 0.807, 0.94],
-    [-0.1, 1.24, 0.74],
-    [0.82, 1.26, 0.732],
-    [1.68, 0.803, 0.929],
-    [2.21, 0.78, 0.96],
-  ];
-  const point = (x, y, d) => r.point(center + x, y, z + d);
-  for (let i = 1; i < shell.length; i++) {
-    const [a, h, w] = shell[i - 1],
-      [b, t, l] = shell[i];
-    r.quad(point(a, h, -w), point(a, h, w), point(b, t, l), point(b, t, -l), i === 3 || i === 5 ? dark : col, 9);
-    for (const side of [-1, 1]) {
-      const minH = min(h, 0.758),
-        minT = min(t, 0.758);
-      if (i >= 3 && i <= 5)
-        r.quad(point(a, h, w * side), point(b, t, l * side), point(b, minT, side), point(a, minH, side), dark, 9);
-      r.quad(point(a, minH, side), point(b, minT, side), point(b, 0.139, side), point(a, 0.139, side), col, 9);
-    }
-  }
-  r.rect(center - 2.22, 0.36, z, 0.2, 0.46, 1.83, col);
-  r.rect(center - 2.34, 0.29, z, 0.08, 0.23, 1.26, dark);
-  r.rect(center + 0.06, 0.057, z, 4.13, 0.066, 1.74, 0x0b0c0d);
-  for (const side of [-1, 1]) {
-    r.rect(center - 2.328, 0.518, z + side * 0.675, 0.055, 0.063, 0.434, [1.84, 2.66, 3.44], 3);
-    for (const x of [-1.34, 1.43]) {
-      for (let j = 0; j < 12; j++) {
-        const rim = (k, radius, d) =>
-          point(x + radius * cos((k * TAU) / 12), 0.36 + radius * sin((k * TAU) / 12), d * side);
-        r.quad(
-          rim(j, 0.367, 1.045),
-          rim(j + 1, 0.367, 1.045),
-          rim(j + 1, 0.367, 0.794),
-          rim(j, 0.367, 0.794),
-          0x151719,
-        );
-        r.quad(
-          rim(j, 0.367, 1.045),
-          rim(j + 1, 0.367, 1.045),
-          rim(j + 1, 0.272, 1.045),
-          rim(j, 0.272, 1.045),
-          0x0e1011,
-        );
-        r.quad(
-          rim(j, 0.272, 1.045),
-          rim(j + 1, 0.272, 1.045),
-          rim(j + 1, 0, 1.045),
-          rim(j, 0, 1.045),
-          j % 2 ? 0xbac4d2 : dark,
-          9,
-        );
-      }
-    }
-    if (wing) r.rect(center + 1.87, 0.952, z + 0.61 * side, 0.15, 0.35, 0.06, dark);
-  }
-  if (wing) r.rect(center + 1.9, 1.135, z, 0.331, 0.073, 2.08, dark);
 }
 function services(set, root, r, s0, litAt) {
   for (let center = 1872; center < period; center += 2160) {

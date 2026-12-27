@@ -1,3 +1,5 @@
+import { teslaEnds } from './tesla.js';
+import { traficBody } from './trafic.js';
 import {
   T,
   sign,
@@ -849,6 +851,81 @@ export const cars = [
       [8150, 0.763],
     ],
   },
+  {
+    brand: 'Tesla',
+    name: 'Model 3 Performance',
+    short: 'Model 3',
+    price: 38000,
+    style: 1,
+    sedan: true,
+    electric: true,
+    sound: 'EV',
+    engine: 'Dual Motor Electric',
+    hp: 510,
+    nm: 740,
+    drive: 'AWD',
+    mass: 1851,
+    L: 4.72,
+    W: 1.85,
+    H: 1.443,
+    wb: 2.875,
+    ax: -0.005,
+    r: 0.336,
+    paint: 5,
+    rim: 4,
+    cabin: [-1.31, 1.58, -0.47, 0.59, 0.621, 0.686],
+    gears: [1],
+    fd: 9,
+    limit: 18500,
+    idle: 0,
+    red: 17400,
+    cyl: 0,
+    bias: 0.42,
+    cd: 0.51,
+    mu: 1.14,
+    boost: 0,
+    steer: 1.06,
+    weight: 0.48,
+  },
+  {
+    brand: 'Renault',
+    name: 'Trafic Passenger',
+    short: 'Trafic',
+    price: 3000,
+    style: 0,
+    van: true,
+    sound: 'dCi',
+    engine: '2.0L dCi Diesel',
+    hp: 170,
+    nm: 380,
+    drive: 'FWD',
+    mass: 2110,
+    L: 5.08,
+    W: 1.956,
+    H: 1.971,
+    wb: 3.098,
+    ax: 0.033,
+    r: 0.343,
+    paint: 6,
+    rim: 1,
+    cabin: [-1.91, 2.39, -1.14, 2.16, 0.94, 0.89],
+    gears: [3.73, 2.105, 1.344, 0.971, 0.731, 0.59],
+    fd: 4.19,
+    limit: 4850,
+    idle: 815,
+    red: 4450,
+    cyl: 4,
+    bias: 1,
+    cd: 1.05,
+    mu: 0.9,
+    boost: 1.4,
+    steer: 0.84,
+    weight: 0.6,
+    curve: [
+      [0, 0.28], [820, 0.485], [1500, 0.925], [1750, 1],
+      [2600, 1], [3500, 0.86], [4200, 0.74], [4850, 0.51],
+    ],
+  },
 ];
 cars.forEach((c, i) => (c.id = i));
 
@@ -1031,7 +1108,21 @@ function layout(c) {
   const h = c.H,
     r = c.r,
     skirt = midEngine ? 0.104 : rs ? 0.115 : i === 8 ? 0.148 : 0.128;
-  const hood = midEngine
+  const hood = c.electric
+    ? [
+        [-1, nose],
+        [-0.952, 0.711],
+        [-0.837, 0.813],
+        [-0.625, 0.895],
+        [-0.411, 0.93],
+        [-0.15, 0.945],
+        [0.25, 0.987],
+        [0.58, 1.042],
+        [0.82, 1.066],
+        [0.952, 1.048],
+        [1, 1.053],
+      ]
+    : midEngine
     ? [
         [-1, nose],
         [-0.93, 0.665],
@@ -1079,8 +1170,8 @@ function layout(c) {
   const top = (z) => profile(hood, z / l);
   const waist = midEngine ? 0.892 : rs || i === 7 ? 0.923 : i === 8 ? 0.949 : 0.954;
   const widthProfile = [
-    [-1, midEngine ? 0.931 : 0.951],
-    [-0.94, 0.978],
+    [-1, c.electric ? 0.915 : midEngine ? 0.931 : 0.951],
+    [-0.94, c.electric ? 0.956 : 0.978],
     [front / l, 1],
     [-0.375, 0.973],
     [0, waist],
@@ -1151,7 +1242,8 @@ function layout(c) {
         (rs ? 0.116 : midEngine ? 0.076 : !sedan ? 0.043 : 0.027) *
         ease(-l, -l + 0.17, z) *
         ease(1, 0.935, a) +
-      mask * (bell((a - (0.42 - 0.065 * (-z - 1))) / 0.061) * 0.019 + 0.014 * ease(0.29, 0.14, a));
+      mask * (c.electric ? 0.35 : 1) *
+        (bell((a - (0.42 - 0.065 * (-z - 1))) / 0.061) * 0.019 + 0.014 * ease(0.29, 0.14, a));
     // A shallow channel separates the bonnet crease from each wheel arch.
     y -= mask * (sedan ? 0.011 : 0.019) * bell((a - 0.566 - 0.078 * (z + 1.5)) / 0.102);
     y +=
@@ -1163,13 +1255,14 @@ function layout(c) {
     return [x, y, Z(z, x, y)];
   }
 
-  const aLine = (v) => lerp(windowFront, roofFront, v) - 0.065 * sin(PI * v) + 0.048 * pow(v, 8);
-  const cLine = (v) => lerp(windowBack, roofBack, v) + (rs || sport ? 0.111 : 0.157) * sin(PI * v);
+  const aLine = (v) => lerp(windowFront, roofFront, v) - (c.electric ? 0.014 : 0.065) * sin(PI * v) + 0.048 * pow(v, 8);
+  const cLine = (v) => lerp(windowBack, roofBack, v) + (c.electric ? 0.011 : rs || sport ? 0.111 : 0.157) * sin(PI * v);
   const rearSet = (v) => (rs || sport ? 0.25 : nismo ? 0.196 : 0.23) * (1 - 0.66 * v);
   const halfGlass = (z, v) =>
     lerp(width(z) * (midEngine ? 0.871 : 0.907), roofWidth * w, v) + 0.021 * sin(PI * v) - 0.008 * sqr(z - 0.28);
   const glassY = (z, v) =>
-    lerp(top(z) - 0.021, h - 0.044 - (c.id === 9 ? 0.016 : 0.066) * sqr((z - 0.23) / 1.16), v) + 0.009 * sin(PI * v);
+    lerp(top(z) - 0.021, h - 0.044 - (c.id === 9 ? 0.016 : 0.066) * sqr((z - 0.23) / 1.16), v) +
+    (c.electric ? 0.067 : 0.009) * sin(PI * v);
   const glassPos = (s, z, v, off = 0) => [s * (halfGlass(z, v) + off), glassY(z, v), z];
   return {
     c,
@@ -1290,8 +1383,8 @@ function coachwork(root, m, G) {
       range(12, (k) => rock(lerp(lz, rz, k / 11), 3)),
       0.008,
     );
-    const z0 = G.windowFront + 0.065,
-      mid = sedan ? 0.247 : midEngine ? 0.451 : 0.711,
+    const z0 = c.electric ? -0.903 : G.windowFront + 0.065,
+      mid = c.electric ? 0.211 : sedan ? 0.247 : midEngine ? 0.451 : 0.711,
       end = min(1.4, G.windowBack - (sport ? 0.254 : 0.278));
     for (const [index, z] of [z0, mid, ...(sedan ? [end] : [])].entries()) {
       let arr = [];
@@ -1311,6 +1404,15 @@ function coachwork(root, m, G) {
       let hz = z - (index === 1 ? 0.168 : 0.25),
         hy = top(hz) - 0.183;
       if (base(hz) > hy - 0.05) hy = base(hz) + 0.048;
+      if (c.electric) {
+        // Flush pivot handles follow the door skin, with a wider push pad at the rear.
+        const handle = panel(root, m.piano, [
+          [-0.094, -0.007], [-0.094, 0.006], [0.086, 0.012], [0.095, 0.008],
+          [0.095, -0.014], [0.054, -0.016], [0.037, -0.008],
+        ], 0.003, 0.002);
+        warp(handle, (z, y, d) => side(s, hz + z, hy + y + z * 0.04, 0.005 + d));
+        continue;
+      }
       const x = SX(hz, hy);
       oval(root, m.trim, s * (x + 0.002), hy, hz, 0.009, 0.027, 0.084, 14);
       box(root, m.paint, s * (x + 0.016), hy + 0.003, hz, 0.031, 0.028, 0.177, 0.013, 2);
@@ -1327,7 +1429,13 @@ function coachwork(root, m, G) {
     );
     // Fender relief, gill and motorsport trim
     const vz = front + lip + 0.122;
-    if (i < 2 || rs || nismo) {
+    if (c.electric) {
+      const repeater = panel(root, m.piano, [
+        [-0.063, 0.745], [0.046, 0.743], [0.046, 0.687], [0.022, 0.687], [-0.063, 0.732],
+      ], 0.014, 0.003);
+      warp(repeater, (z, y, d) => side(s, vz + z, y, 0.009 + d));
+      pipe(root, m.blinker[s < 0 ? 0 : 1], [side(s, vz - 0.046, 0.739, 0.021), side(s, vz + 0.039, 0.738, 0.021)], 0.004);
+    } else if (i < 2 || rs || nismo) {
       let z = vz - 0.045;
       if (rs) z = back - lip - 0.12;
       const shape = rs
@@ -1445,7 +1553,7 @@ function coachwork(root, m, G) {
       0.0038,
       24,
     );
-    if (nismo || c.id === 11 || i === 1 || i === 8) {
+    if (nismo || c.id === 11 || (i === 1 && !c.electric) || i === 8) {
       for (let j = 0; j < (rs ? 2 : 1); j++) {
         const z = rs ? -1.556 + j * 0.23 : nismo ? -1.651 : -1.439;
         surface(root, m.piano, 15, 6, (u, v) => {
@@ -1485,7 +1593,6 @@ function greenhouse(p, m, G) {
   const { c, i, rs, sedan, w, h, top, windowFront, roofBack, aLine, cLine, halfGlass, glassY, glassPos, rearSet } = G;
   const body = group(p);
   const windows = group(p);
-  const seating = group();
   // Curved windscreens. Each border is sampled from the glass surface itself.
   m.glass.side = T.DoubleSide;
   m.glass.forceSinglePass = true;
@@ -1554,7 +1661,16 @@ function greenhouse(p, m, G) {
       lerp(a[2], b[2], v),
     ];
   };
-  surface(body, rs || i < 2 ? m.cf : m.paint, 24, 28, (u, v) => roof(u * 2 - 1, v));
+  if (c.electric) {
+    surface(windows, m.glass, 32, 28, (u, v) => roof(2 * u - 1, v));
+    // The transverse roof bow sits under the two panes of the glass canopy.
+    surface(body, m.piano, 24, 2, (u, v) => {
+      const pt = roof(2 * u - 1, 0.55 + 0.064 * v);
+      pt[1] -= 0.008;
+      return pt;
+    });
+    pipe(body, m.trim, range(25, (k) => roof(k / 12 - 1, 0.582)), 0.005, 26);
+  } else surface(body, rs || i < 2 ? m.cf : m.paint, 24, 28, (u, v) => roof(u * 2 - 1, v));
   for (const s of [-1, 1]) {
     surface(body, m.paint, 7, 26, (u, v) => {
       const a = roof(s, v),
@@ -1642,10 +1758,12 @@ function greenhouse(p, m, G) {
       ];
     });
     // Sculpted mirror and turn repeater
-    const mirror = group(body, s * (w - 0.1), top(windowFront + 0.148) + 0.035, windowFront + 0.175);
+    const mirrorZ = windowFront + (c.electric ? 0.423 : 0.175);
+    const mirror = group(body, s * (w - 0.1), top(mirrorZ - 0.027) + 0.035, mirrorZ);
+    if (c.electric) mirror.scale.set(0.92, 0.89, 0.91);
     beam(mirror, m.piano, [0, -0.036, 0.011], [s * 0.143, 0.022, -0.025], 0.049, 0.061);
     oval(mirror, m.piano, s * 0.19, 0.053, 0, 0.129, 0.071, 0.092, 22);
-    oval(mirror, i === 3 ? m.paint : m.cf, s * 0.195, 0.072, -0.009, 0.129, 0.057, 0.091, 22);
+    oval(mirror, i === 3 || c.electric ? m.paint : m.cf, s * 0.195, 0.072, -0.009, 0.129, 0.057, 0.091, 22);
     const mirrorFace = group(mirror, s * 0.19, 0.058, 0.086);
     mirrorFace.rotation.y = -s * 0.16;
     oval(mirrorFace, m.piano, 0, 0, -0.007, 0.113, 0.055, 0.022);
@@ -1662,24 +1780,9 @@ function greenhouse(p, m, G) {
       0.006,
       12,
     );
-    if (i < 2) beam(mirror, m.piano, [s * 0.112, 0.09, -0.034], [s * 0.045, 0.106, -0.048], 0.019, 0.019);
-    // Seatbacks, halos and belt guide visible under the tinted glass
-    const seat = group(seating, 0.405 * s, min(0, h - 1.393), s < 0 ? 0.36 : 0.411);
-    box(seat, m.seat, 0, 0.813, 0, 0.453, 0.672, 0.174, 0.083, 2).rotation.x = 0.199;
-    box(seat, m.rubber, 0, 1.156, 0.069, 0.262, 0.213, 0.158, 0.067, 2).rotation.x = 0.096;
-    pipe(
-      seat,
-      m.trim,
-      [
-        [-0.117, 1.116, 0.143],
-        [-0.101, 1.244, 0.146],
-        [0.1, 1.244, 0.146],
-        [0.117, 1.116, 0.143],
-      ],
-      0.005,
-    );
+    if (i < 2 && !c.electric) beam(mirror, m.piano, [s * 0.112, 0.09, -0.034], [s * 0.045, 0.106, -0.048], 0.019, 0.019);
   }
-  if (!rs && !G.midEngine && i !== 7 && i !== 6) {
+  if (!c.electric && !rs && !G.midEngine && i !== 7 && i !== 6) {
     const fin = panel(
       body,
       m.piano,
@@ -1697,14 +1800,40 @@ function greenhouse(p, m, G) {
   }
   batch(body);
   batch(windows);
+  return { cabin: body, windows };
+}
+function frontSeats(body, m, { c, h }) {
+  const seating = group();
+  for (const s of [-1, 1]) {
+    // Seatbacks, halos and belt guide visible under the tinted glass
+    const seat = group(seating, 0.405 * s, min(0, h - 1.393), s < 0 ? 0.36 : 0.411);
+    box(seat, m.seat, 0, 0.813, 0, 0.453, 0.672, 0.174, 0.083, 2).rotation.x = 0.199;
+    box(seat, m.rubber, 0, 1.156, 0.069, 0.262, 0.213, 0.158, 0.067, 2).rotation.x = 0.096;
+    pipe(
+      seat,
+      m.trim,
+      [
+        [-0.117, 1.116, 0.143],
+        [-0.101, 1.244, 0.146],
+        [0.1, 1.244, 0.146],
+        [0.117, 1.116, 0.143],
+      ],
+      0.005,
+    );
+  }
   // Keep the two seats and driver controls in one reversible batch.
   const column = group(seating, -0.405, h - 0.51, -0.38);
   column.rotation.x = -0.24;
   hoop(column, m.rubber, 0, 0, 0, 0.173, 0.019, 'z', 28, TAU, 6);
   box(column, m.trim, 0, -0.01, 0, 0.32, 0.046, 0.03);
   cyl(column, m.seat, 0, 0, 0, 0.064, 0.055, 'z', 16);
+  if (c.van) {
+    seating.position.z = -1.1;
+    seating.position.y = 0.32;
+    column.position.y = 0.89;
+  }
   body.add(batch(seating));
-  return { body, windows, seating };
+  return seating;
 }
 
 /* ── CLADDING ── */
@@ -1738,6 +1867,8 @@ export function plateTexture(c, back = true) {
             '07-17',
             '05-20',
             '04-88',
+            '03-51',
+            '02-17',
           ][c.id],
           278,
           164,
@@ -3631,10 +3762,10 @@ function wheelAssembly(c, m) {
     cyl(fixed, m.chrome, 0.17, s * 0.068, 0.116, 0.008, 0.006, 'z', 6);
     box(fixed, m.caliper, 0.181, s * 0.043, 0.119, 0.009, 0.068, 0.009);
   }
-  const n = [5, 6, 7, 9, 5, 8, 7, 5, 8, 5, 5, 10, 7, 6, 5, 6, 9, 5][c.id];
+  const n = [5, 6, 7, 9, 5, 8, 7, 5, 8, 5, 5, 10, 7, 6, 5, 6, 9, 5, 10, 6][c.id];
   const twist = [
     0.012, -0.019, 0.009, 0.018, 0.0, 0.023, -0.009, 0.022, 0.023, -0.025, 0.027, 0.018, 0.011, -0.018, -0.028, 0.016,
-    0.027, -0.012,
+    0.027, -0.012, -0.024, 0.005,
   ][c.id];
   for (let j = 0; j < n; j++) {
     let base = group(spin);
@@ -3799,10 +3930,16 @@ export function buildCar(c, appearance) {
     G = layout(c),
     shadow = contactShadow(root, c);
   applyFinish({ m, appearance }, c);
-  coachwork(shell, m, G);
-  batch(shell);
-  const { body: cabin, windows, seating } = greenhouse(body, m, G);
-  const { pods, pipes, fascia, nose, tail, wing } = buildEnds(body, m, G);
+  const van = c.van && traficBody(body, shell, m, G, plateTexture);
+  if (!van) {
+    coachwork(shell, m, G);
+    batch(shell);
+  }
+  const { cabin, windows } = van || greenhouse(body, m, G);
+  const seating = frontSeats(cabin, m, G);
+  const { pods, pipes, fascia, nose, tail, wing } = van || (c.electric
+    ? teslaEnds(body, m, G, plateTexture)
+    : buildEnds(body, m, G));
   const wheels = [],
     { hub, rotor } = wheelAssembly(c, m);
   const lowTire = cyl(null, m.rubber, 0, 0, 0, c.r, 0.274, 'x', 24);
@@ -3819,7 +3956,10 @@ export function buildCar(c, appearance) {
       wheels.push({ hub: hubRoot, copy, tire, spin: copy.children[1], s, front: ax === G.front });
     }
   const glows = pods.map((pt) => halo(body, ...pt, 0.86, 0.41, yellowLights(c) ? 0xffc238 : 0xc9e5ff, 0.26));
-  const rears = [-1, 1].map((s) => halo(body, s * 0.626, G.top(G.l) - 0.191, G.l + 0.061, 0.84, 0.37, 0xff1012, 0.29));
+  const rearY = van ? 1.135 : c.electric ? 0.91 : G.top(G.l) - 0.191;
+  const rears = [-1, 1].map((s) =>
+    halo(body, s * (van ? 0.847 : 0.626), rearY, G.l + 0.061, 0.84, 0.37, 0xff1012, 0.29),
+  );
   const exhaust = group(body);
   const hot = shader(
     vWorld,
@@ -3842,7 +3982,7 @@ export function buildCar(c, appearance) {
   }
   exhaust.visible = false;
   const eye = group(body);
-  pipe(
+  if (!van) pipe(
     eye,
     m.brake,
     [

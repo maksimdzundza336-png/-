@@ -120,7 +120,7 @@ export function config() {
       limit: c.limit + ecu * 85,
       red: c.red + ecu * 85,
       fd: c.fd * (1 - 0.009 * ecu),
-      boost: c.boost + 0.13 * turbo,
+      boost: c.electric ? 0 : c.boost + 0.13 * turbo,
       mass: Math.round(c.mass * (1 - 0.017 * aero)),
       cd: c.cd * (1 - 0.013 * aero),
       steer: c.steer * (1 + 0.026 * grip + 0.01 * aero),
