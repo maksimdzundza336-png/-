@@ -18,6 +18,7 @@ const defaults = {
   tc: 0,
   manual: 0,
   brakePower: 1,
+  driverSide: 0,
   density: 46,
   trafficSpeed: 1,
   ai: 1,
