@@ -45,7 +45,7 @@ import {
 } from './core.js';
 import { cars, buildCar, applyFinish } from './cars.js';
 import { prefs, config, tcModes, career, bank } from './career.js';
-import { DT, pullOff, lanes, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
+import { DT, pullOff, lanes, rightEdge, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 import { isFuelLane } from './services.js';
 import { surfMaps, toStation, makeSky, makeRoute, updateRoute } from './maps.js';
 import {
@@ -371,6 +371,8 @@ function resize() {
   const w = max(20, round(viewportW * ratio)),
     h = max(20, round(viewportH * ratio));
   renderer.setSize(w, h, false);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
   cam.aspect = viewportW / viewportH;
   cam.updateProjectionMatrix();
   const aa = halfFloat && q < 2 ? (studio ? 4 : q === 0 ? 4 : 2) : 0;
@@ -615,6 +617,7 @@ function checkBay() {
   showBadge(gas ? 'REPAIRED & CASH BANKED!' : 'Cash banked  ·  C to switch camera', 3);
   remember();
 }
+const fromPoint = V(), toPoint = V(), tripPath = {};
 function stepSimulation(h = DT) {
   simTicks++;
   raceTime += h;
@@ -637,7 +640,12 @@ function stepSimulation(h = DT) {
   if (mode !== 'drive') return;
   underground = tunnelAt(car.s);
   syncWeather(h);
+  // Sample the unwrapped road in world metres, before collision corrections.
+  const startX = car.x;
   motionStep(h, roadGrip, underground);
+  roadVector(car.path, startX, 0, fromPoint);
+  roadVector(routeAt(car.s, tripPath), car.x, 0, toPoint);
+  run.dist += fromPoint.distanceTo(toPoint);
   trafficStep(h);
   interactions(h);
   if (mode === 'drive') checkBay();
@@ -664,6 +672,7 @@ function updateBay(dt) {
     room = max(3.21, 5.64 / aspect);
   }
   const dist = 8.045;
+  cam.near = 0.035;
   cam.fov = (2 * atan((room * a.zoom * 0.5) / dist)) / D2R;
   cam.position.set(dist * sin(a.angle), a.height, -dist * cos(a.angle));
   cam.setViewOffset(viewportW, viewportH, -viewportW * shiftX, viewportH * shiftY, viewportW, viewportH);
@@ -711,6 +720,7 @@ const rig = {
   up: V(),
   target: V(),
   wasBehind: false,
+  fenderSide: -1,
 };
 function switchCamera(k) {
   if (mode !== 'drive') return;
@@ -736,6 +746,7 @@ function moveModel() {
   const fwd = new T.Vector3(0, 0, -1).applyEuler(model.root.rotation);
   world.R.forward.value.copy(fwd);
 }
+const cameraRoad = {};
 function changeView(dt, snap = false) {
   const r = rig,
     p = car,
@@ -815,7 +826,7 @@ function changeView(dt, snap = false) {
       fov = 63.5;
       break;
     case 3:
-      pos.set(0, (van ? 1.35 : model.G.top(-1) + 0.237) + p.heave, van ? -1.91 : -1.043);
+      pos.set(0, (van ? 1.35 : model.G.top(-1.18) + 0.32 + abs(p.pitch) * 1.2) + p.heave, van ? -2.02 : -1.18);
       aim.set(0, 0.268 + r.pitch * 9.34, -13.7);
       roll = r.roll;
       fov = 61.69 + speed * 5;
@@ -826,12 +837,18 @@ function changeView(dt, snap = false) {
       roll = r.roll * 0.477;
       fov = 69.7 + speed * 5;
       break;
-    case 5:
-      pos.set(-config().W * 0.5 - 0.459, 0.423 + p.heave, model.G.back + 0.785);
-      aim.set(-config().W * 0.5 - 0.113, 0.392 + p.pitch * 0.35, model.G.front + 0.227);
-      roll = -0.052 + r.roll * 0.826;
+    case 5: {
+      // Switch shoulders before the wall can squeeze the lens into the wheel.
+      const lateral = p.x * p.dir;
+      if (fresh || lateral > -5.6) r.fenderSide = -1;
+      if (lateral < -6.2) r.fenderSide = 1;
+      const side = r.fenderSide;
+      pos.set(side * (config().W * 0.5 + 0.61), 0.51 + p.heave, model.G.back + 0.785);
+      aim.set(side * (config().W * 0.5 + 0.82), 0.47 + p.pitch * 0.35, model.G.front + 0.227);
+      roll = 0.052 * side + r.roll * 0.826;
       fov = 76.2 + speed * 4.7;
       break;
+    }
     case 6:
       pos.set(r.side + 4.911 * sin(r.yaw), 1.096 + speed * 0.238, -(6.68 + pan * 1.22));
       aim.set(0.042, 0.719, -0.292);
@@ -852,7 +869,7 @@ function changeView(dt, snap = false) {
     fov += min(29, 27 * (1 - aspect));
   }
   const entrance = r.track ? 0 : pan * (ext ? 1 : 0.2);
-  pos.x += xShake + (v === 5 ? -1 : 1) * 0.22 * entrance;
+  pos.x += xShake + (v === 5 ? r.fenderSide : 1) * 0.22 * entrance;
   pos.y += yShake + entrance * 0.116;
   pos.z += 0.1 * entrance;
   if (r.track && pan > 0.001) {
@@ -866,7 +883,7 @@ function changeView(dt, snap = false) {
   // contact silhouettes but skip their drilled rotors and individual spokes.
   const x = pos.x;
   for (const a of model.wheels) {
-    const detail = (v === 5 && a.s < 0) || (v === 6 && a.front && abs(p.delta) > 0.03) || x * a.s > 0.687;
+    const detail = (v === 5 && a.s === r.fenderSide) || (v === 6 && a.front && abs(p.delta) > 0.03) || x * a.s > 0.687;
     a.copy.visible = detail;
     a.tire.visible = !detail;
   }
@@ -877,12 +894,20 @@ function changeView(dt, snap = false) {
   for (let light of model.rears) light.visible = v < 2 || v === 5;
   model.root.localToWorld(pos);
   model.root.localToWorld(aim);
+  // A trailing camera can swing through the rail while the car is still in lane.
+  if (ext || v >= 5) {
+    const road = routeAt(-pos.z, cameraRoad);
+    const offset = (pos.x - road.x) * road.cos;
+    const safe = clamp(offset, -8.02, rightEdge(-pos.z) - 0.34);
+    pos.x += (safe - offset) / road.cos;
+  }
   cam.position.copy(pos);
   cam.up.set(0, 1, 0).applyQuaternion(model.root.quaternion);
   cam.lookAt(aim);
   cam.rotateZ(roll + 0.125 * xShake);
   r.fov = snap || v === 7 || r.wasBehind || (fresh && carried) ? fov : damp(r.fov, fov, 15, dt);
   r.wasBehind = v === 7;
+  cam.near = carried ? 0.06 : 0.1;
   cam.fov = r.fov + pan * 1.62;
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();

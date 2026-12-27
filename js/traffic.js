@@ -1616,7 +1616,6 @@ export function interactions(h) {
   const p = car,
     c = config();
   run.top = max(run.top, p.u * 3.6);
-  run.dist += p.u * h;
   if (run.chain > 0) run.chain = max(0, run.chain - h * (p.u < 27.778 ? 0.578 : 0.169));
   if (!run.chain) {
     run.mult = max(1, run.mult - h * max(3.6, run.mult * 1.8));

@@ -1,0 +1,10 @@
+{
+  "appId": "com.nohesi.shutokospec",
+  "appName": "NO HESI: Shutoko Spec",
+  "webDir": "www",
+  "server": {
+    "url": "https://maksimdzundza336-png.github.io/-/",
+    "cleartext": false,
+    "errorPath": "index.html"
+  }
+}
