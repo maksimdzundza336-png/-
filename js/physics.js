@@ -186,15 +186,19 @@ export function motionStep(h, roadGrip, underground) {
   p.ar = -atan((p.v - lr * p.yaw) / v);
   const power = [0.82, 1.2, 1.5][prefs.brakePower];
   const brake = p.brake * Fz * power * (1.377 + 0.066 * c.brakes);
-  const bite = power * (1 + 0.036 * c.brakes) * (1 - 0.12 * p.heat);
-  const absF = fn * mu * 0.972 * bite,
-    absR = rn * mu * 0.963 * bite;
-  const brakeShare = clamp(fn / Fz + 0.036, 0.54, 0.777);
+  const gripUse = min(power, 0.64 + 0.24 * power);
+  const bite = min(1, gripUse * (1 + 0.036 * c.brakes)) * (1 - 0.12 * p.heat);
+  // Reserve lateral grip as the rear unloads, including during partial braking.
+  const braking = ease(10, 36, U) * ease(0, 0.42, p.brake) * (1 - p.hand);
+  const corner = braking * ease(0.004, 0.064, max(abs(p.af), abs(p.ar)));
+  const absF = fn * mu * bite * (0.972 - 0.048 * corner),
+    absR = rn * mu * bite * (0.963 - 0.051 * braking - 0.21 * corner);
+  const brakeShare = clamp(fn / Fz + 0.036 + 0.03 * corner, 0.54, 0.807);
   let front = forward * c.bias - brake * brakeShare,
     rear = forward * (1 - c.bias) - brake * (1 - brakeShare) - p.hand * rn * 1.36;
   const ratioF = front / (fn * mu),
     ratioR = rear / (rn * mu);
-  p.abs = p.brake > 0.37 && (front < -absF || rear < -absR) && U > 4;
+  p.abs = p.brake > 0.02 && p.hand < 0.13 && (front < -absF || rear < -absR) && U > 4;
   const tcLimit = [0.923, 0.984, 1][tc];
   const spin = max(0, ratioR - tcLimit, ratioF - tcLimit);
   p.tc = tc < 2 && forward > 0 && (spin > 0.022 || abs(p.ar) > 0.104);
@@ -213,6 +217,7 @@ export function motionStep(h, roadGrip, underground) {
   const diff = p.yaw - yaw0;
   let yawAcc = (fLat * lf - rLat * lr) / (m * sqr(c.wb * 0.442));
   yawAcc -= diff * (0.657 + ease(15, 66, U) * 1.46);
+  yawAcc -= diff * braking * (2.4 + 5.6 * ease(0.012, 0.086, abs(p.ar)));
   if (tc < 2 && p.hand < 0.13) {
     yawAcc += clamp((angle - angle0) * (tc === 0 ? 7.55 : 3.79) - diff * abs(angle) * 7.461, -0.93, 0.93);
   }

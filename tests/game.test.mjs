@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contact, damage, deflect } from '../js/collisions.js';
-import { period, paved, pullOff, rightEdge, routeAt, tunnelAt } from '../js/road.js';
+import { contact, damage, deflect, touches } from '../js/collisions.js';
+import { period, paved, pullOff, rightEdge, dividerWidth, routeAt, tunnelAt } from '../js/road.js';
 import { cars } from '../js/cars.js';
 import { config, career, prefs, categories, routes, bank, buyCar, upgrade, cost } from '../js/career.js';
 
@@ -12,6 +12,8 @@ test('a high passing speed does not turn a scrape into a rear-end collision', ()
   assert.equal(hit.nose, false);
   assert.equal(hit.relSpeed, 1.75);
   assert.equal(damage(hit.relSpeed, hit.nose, 1).critical, false);
+  assert.equal(contact(driver, other, 1.5, 4.6, 4.7, 1.93).nose, false);
+  assert.equal(touches(2, -3, Math.PI / 4, 0.9, 2.3, 0, 0.9, 2.3), false);
   deflect(driver, hit.side, hit.relSpeed);
   assert.ok(driver.dx < 0 && driver.v < 0 && driver.delta <= 0);
 });
@@ -42,12 +44,16 @@ for (const [map, route] of routes.entries()) {
       const bay = pullOff(center);
       assert.ok(bay.active);
       assert.equal(bay.type, i % 2 ? 'parking' : 'gas');
-      assert.equal(rightEdge(center), 18);
+      assert.equal(rightEdge(center), bay.type === 'gas' ? 25 : 18);
+      assert.equal(dividerWidth(center), bay.type === 'gas' ? 5 : 0);
+      assert.equal(dividerWidth(center - 144), 0);
+      assert.equal(dividerWidth(center + 144), 0);
       assert.equal(rightEdge(center - 216), paved);
       assert.equal(rightEdge(center + 216), paved);
       for (let s = center - 216; s <= center + 216; s++) {
         assert.equal(tunnelAt(s), 0);
-        assert.ok(Math.abs(rightEdge(s + 1) - rightEdge(s)) < 0.11);
+        assert.ok(Math.abs(rightEdge(s + 1) - rightEdge(s)) < (bay.type === 'gas' ? 0.27 : 0.11));
+        if (dividerWidth(s)) assert.ok(rightEdge(s) - paved - dividerWidth(s) >= 4.99);
         assert.equal(rightEdge(s), rightEdge(s + period));
       }
     }

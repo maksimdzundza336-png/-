@@ -543,7 +543,7 @@ function checkBay() {
   const bay = pullOff(car.s);
   if (car.x <= 10.5 || run.lastStop === bay.id) return;
   const gas = bay.type === 'gas';
-  if (!bay.active) {
+  if (!bay.active || (gas && (abs(bay.offset) > 46 || abs(abs(car.x - 19.6) - 3.42) > 1.68))) {
     if (bay.offset * car.dir < -50 && run.sign !== bay.id) {
       run.sign = bay.id;
       showBadge((gas ? 'Fuel • repair & bank' : 'Parking • bank cash') + '   /   Below 43 km/h', 3);
