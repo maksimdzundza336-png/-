@@ -36,6 +36,7 @@ import {
   group,
   sheet,
   lit,
+  std,
   halo,
   glowTex,
   uniforms,
@@ -57,6 +58,7 @@ import {
   wetness,
   dusk,
   storm,
+  renderer,
   underground,
 } from './main.js';
 
@@ -112,7 +114,7 @@ function surfMaps() {
     }
   const toTex = (arr) => makeTex(n, n, (a) => a.putImageData(new ImageData(arr, n, n), 0, 0), false, true);
   const maps = { albedo: toTex(albedo), slopes: toTex(normal), depth: toTex(mask) };
-  for (let t of Object.values(maps)) t.anisotropy = 6;
+  for (let t of Object.values(maps)) t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   texCache.roadmaps = maps;
   return maps;
 }
@@ -392,10 +394,11 @@ function makeSky() {
  float noise=texture2D(clouds,p+wind).r*.62+texture2D(clouds,p*1.84-wind).r*.27+texture2D(clouds,p*3.73).r*.11;
  float halo=exp(-abs(y)*8.);
  float horizon=exp(-abs(y)*17.);
- float cloudBank=smoothstep(.36,.63,noise);
+ float cloudBank=smoothstep(.36-.085*storm,.63,noise);
  vec3 cloudCol=mix(vec3(.004,.011,.037),vec3(.082,.172,.341),exp(-abs(y)*4.3));
  cloudCol*=mix(.48,1.21,cloudBank);
  cloudCol*=1.-.42*storm;
+ cloudCol+=vec3(.105,.051,.023)*cloudBank*halo*(1.+storm);
  vec3 night=cloudCol+vec3(.055,.028,.022)*halo;
  if(region<.5)night+=vec3(.163,.076,.046)*horizon*(.7+.3*sin(a*50.265));
  float pacific=step(1.5,region)*(1.-studio);
@@ -527,6 +530,7 @@ function roadShader(R) {
       `
  uniform vec4 carsNear[10];
  uniform vec4 carLight[10];
+ uniform float projectShadow;
  uniform vec4 carSize, bodyShadow;
  // Project the chassis towards the road, with a wider penumbra away from the tyres.
  float softCast(vec2 pos,vec2 size,vec2 offset){
@@ -552,7 +556,7 @@ function roadShader(R) {
  float wd=water.r;
  vec3 grain=texture2D(slopes,g0).rgb;
  float dryRough=clamp(grain.b-.19*wear.g,.5,.93);
- float rough=mix(dryRough,water.g,wetness);
+ float rough=mix(dryRough,water.g,wetness)*(1.-.33*wear.r);
  rough+=wetness*(.129*(large.r-.44)-.151*smoothstep(.49,.7,wd)-.137*wear.g);
  rough=clamp(rough,.05,.849);
  float puddles=wetness*smoothstep(.377,.67,wd);
@@ -665,7 +669,7 @@ function roadShader(R) {
   mat2 local=mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw));
   q=local*q;
   sh=carShadow(q,carSize.w,bodyShadow.x,bodyShadow.y);
-  sh*=softCast(q,bodyShadow.xy,local*bodyShadow.zw);
+  if(projectShadow>.5)sh*=softCast(q,bodyShadow.xy,local*bodyShadow.zw);
   float back=exp(-abs(q.y+2.53)*1.315)*soft((abs(q.x)-.613)*1.781);
   col+=vec3(.671,.002,.0015)*back*(.289+warning*1.1)*(.32+wetness)*(.52+grit.r);
  }
@@ -696,6 +700,7 @@ function roadShader(R) {
       carsNear: range(10, () => new T.Vector4(0, -9999, 0, 0)),
       carLight: range(10, () => new T.Vector4()),
       carSize: new T.Vector4(),
+      projectShadow: 0,
       bodyShadow: new T.Vector4(),
     },
   );
@@ -738,6 +743,8 @@ function architectureShader(R) {
    vec3 view=normalize(cameraPosition-wp);
    float glass=pow(1.-abs(dot(normalize(nrm),view)),3.);
    float skyBand=smoothstep(-5.,54.,wp.y);
+   float floorBand=fract(sin(floor(wp.y/3.4)*17.13+floor(wp.x*.032))*437.1);
+   col*=mix(vec3(.72,.81,1.),vec3(1.08,.92,.72),floorBand);
    col*=.79+.21*H;col+=tex.a*(vec3(.071,.043,.032)*dusk+vec3(.26,.37,.46)*day);
    col+=fog*tex.a*(.06+glass*.34)*(.63+skyBand)+tex.rgb*tex.rgb*.57*(1.-day);
  }else if(style>2.5){
@@ -757,6 +764,8 @@ function architectureShader(R) {
    if(style>.5&&style<1.5){
      vec3 cement=texture2D(concrete,tx).rgb;
      float runoff=texture2D(concrete,vec2(wp.z*.54,wp.y*.114)).g;
+     float stain=smoothstep(.11,.28,runoff)*(1.-smoothstep(.04,1.28,wp.y));
+     col*=1.-.36*stain;
      col*=(cement*4.47+.087)*(.75+runoff*2.1);
      col+=lamp*energy*wetness*sq(grazing)*(.032+.31*runoff);
    }else if(style<.5){
@@ -1248,7 +1257,7 @@ function services(set, root, r, s0, litAt) {
     }
   }
 }
-// A pair of crossed foliage cards per pine keeps the dense woodland in one batch.
+// Three crossed foliage cards per pine keep the dense woodland in one batch.
 // The branches and needle clusters are drawn once, then shared with all route tiles.
 function pineTexture() {
   return cached('pine', () =>
@@ -1312,7 +1321,7 @@ function roadsideForest(r, s0, random) {
         width = height * (0.19 + random() * 0.128);
       const tint = [0xc2dbc7, 0x95adaf, 0x96a4ae, 0xafbba3][floor(random() * 4)];
       const rotation = random() * 1.2;
-      for (let a of [rotation, rotation + PI / 2]) {
+      for (let a of [rotation, rotation + PI / 3, rotation + 2 * PI / 3]) {
         const point = (side, h) => r.point(x + width * side * cos(a), h, z + width * side * sin(a));
         r.quad(point(-1, -1), point(1, -1), point(1, height), point(-1, height), tint, 8);
       }
@@ -1613,13 +1622,16 @@ function chunk(set, n) {
     ),
     set.road[+inside],
   );
+  // Reuse the curved road vertices so the shadow follows grades and banking.
+  const receiver = mesh(ground, ground.geometry, set.shadow);
+  receiver.receiveShadow = true;
   const steel = 0x596575,
     gray = 0x485162,
     light = 0x96a0a9,
     white = [4.2, 6.13, 8.9],
     amber = [7.4, 3.02, 0.757],
     dark = 0x1e2731;
-  const lanterns = [];
+  const lanterns = [], posts = [];
   const litAt = (x, y, z, scale, color) => {
     lanterns.push({ p: r.point(x, y, z), scale, color });
   };
@@ -1715,7 +1727,7 @@ function chunk(set, n) {
         const sodium = cos((z - 21) * 0.0218166) < 0.14,
           bright = sodium ? amber : white;
         const pillar = side * 9.508;
-        r.rect(pillar, 3.822, z, 0.145, 8.117, 0.145, steel);
+        posts.push(r.point(pillar, 3.822, z));
         r.rect(pillar, 1.568, z, 0.262, 2.52, 0.262, gray);
         r.stick([pillar, 7.811, z], [side * 9.307, 8.303, z], 0.147, light);
         r.stick([side * 9.307, 8.303, z], [side * 8.73, 8.448, z], 0.141, light);
@@ -1780,7 +1792,7 @@ function chunk(set, n) {
     }
   }
   r.finish(root, set.struct[+inside]);
-  return { root, extras, ground, lanterns, n, inside };
+  return { root, extras, ground, receiver, lanterns, posts, n, inside };
 }
 
 // Small billboard batch for optical glare, tyre mist, rain and sparks.
@@ -1865,6 +1877,7 @@ function makeRoute() {
   const set = {
     root,
     R,
+    shadow: new T.ShadowMaterial({ opacity: 0.48, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     road: [roadShader(R), roadShader(tube)],
     struct: [architectureShader(R), architectureShader(tube)],
     cache: new Map(),
@@ -1875,6 +1888,13 @@ function makeRoute() {
     lightning: 0,
     lightningAt: 6.53,
   };
+  // Seven visible chunks at most, with four streetlights per side.
+  set.posts = new T.InstancedMesh(
+    new T.CylinderGeometry(0.065, 0.093, 8.117, 8), std(0x94a3b4, 0.29, 0.79), 7 * 8,
+  );
+  set.posts.frustumCulled = false;
+  set.postMatrix = new T.Matrix4();
+  root.add(set.posts);
   set.bayLabels = ['TRUCKS', 'CARS'].map((label, i) => signMaterial(cached('bay-' + label, () =>
     makeTex(768, 224, (p) => {
       p.fillStyle = i ? '#095399' : '#ffb528';
@@ -1898,7 +1918,10 @@ function makeRoute() {
   return set;
 }
 function signMaterial(map) {
-  return lit(0xffffff, 1.39, { map, alphaTest: 0.5 });
+  map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return std(0xffffff, 0.36, 0.25, {
+    map, alphaTest: 0.5, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.72,
+  });
 }
 function changeRegion(set) {
   for (const c of set.cache.values()) dropGroup(c.root, false);
@@ -1922,8 +1945,11 @@ function updateRoute(dt, reverse = false) {
   R.twilight.value = twilight;
   R.twoWay.value = +!!prefs.twoWay;
   const look = reverse ? -1 : 1,
-    far = tier === 2 ? 3 : 5;
+    far = tier === 3 ? 3 : tier === 2 ? 4 : 5;
   for (const c of b.active) c.root.visible = false;
+  const layout = [b.region, index, look, far].join('/');
+  const rebuildPosts = layout !== b.postLayout;
+  if (rebuildPosts) b.posts.count = 0;
   b.active.length = 0;
   b.surfaces.length = 0;
   for (let j = -1; j <= far; j++) {
@@ -1933,8 +1959,12 @@ function updateRoute(dt, reverse = false) {
     const piece = b.cache.get(code);
     piece.root.visible = true;
     piece.root.position.z = (code - n) * 144;
-    piece.extras.visible = tier !== 2 ? j <= 3 : j <= 1;
+    piece.extras.visible = tier < 3 ? j <= 3 : j <= 1;
+    if (rebuildPosts) for (const [x, y, z] of piece.posts) {
+      b.posts.setMatrixAt(b.posts.count++, b.postMatrix.makeTranslation(x, y, z + piece.root.position.z));
+    }
     b.active.push(piece);
+    piece.receiver.visible = tier < 3 && j <= 1;
     b.surfaces.push(piece.ground);
     for (const a of piece.lanterns) {
       const [x, y, z] = a.p,
@@ -1945,13 +1975,17 @@ function updateRoute(dt, reverse = false) {
         col = C(a.color),
         size = a.scale * (1 + abs(depth) * 0.0048) * (1 + 0.44 * mist);
       b.bulbs.add(x, y, q, col, opacity, size, size * 0.944);
-      if (tier !== 2) {
+      if (tier < 3) {
         b.bulbs.add(x, y, q, col, opacity * 1.57, size * 1.16, size * 0.104);
         if (depth < 115 && a.scale > 3) {
           b.bulbs.add(x, y - 1.16, q, col, opacity * (0.097 + 0.16 * mist + 0.063 * storm), size, size * 1.91);
         }
       }
     }
+  }
+  if (rebuildPosts) {
+    b.postLayout = layout;
+    b.posts.instanceMatrix.needsUpdate = true;
   }
   b.bulbs.send();
   if (b.cache.size > 14)
@@ -1974,7 +2008,7 @@ function updateRoute(dt, reverse = false) {
   b.lightning = max(0, b.lightning - dt * 2.45);
   const bolt = storm * pow(b.lightning, 1.5) * (0.62 + 0.38 * cos(b.lightning * 16)) * (1 - underground);
   const fovFog =
-    0.0037 + 0.016 * mist - 0.0014 * day + 0.00071 * rain + 0.0027 * storm - 0.00093 * dusk + 0.00115 * underground;
+    0.0037 + 0.016 * mist - 0.0014 * day + 0.00094 * rain + 0.0027 * storm - 0.00093 * dusk + 0.00115 * underground;
   R.fog.value
     .set(0x364a61)
     .lerp(C(0x29364c), storm)
@@ -2036,7 +2070,7 @@ function updateRoute(dt, reverse = false) {
   lights.rim.color.set(0x9dadcb).lerp(C(0xffb764), dusk).lerp(C(0xff9950), underground);
   lights.rim.intensity = 1.03 + dusk * 3.06 + bolt * 3;
   lights.rim.position.set(-3, 4, 8);
-  scene.environmentIntensity = 0.79 + 0.49 * spot + 0.59 * dusk + day * 1.12;
+  scene.environmentIntensity = [1.18, 1.09, 1, 0.88][tier] * (0.79 + 0.49 * spot + 0.59 * dusk + day * 1.12);
   if (day && underground < 0.98) {
     lights.key.color.set(0xfff1d5);
     lights.key.position.set(prefs.map === 2 ? -7 : 4, 12, -14);
@@ -2051,13 +2085,16 @@ function updateRoute(dt, reverse = false) {
     lights.key.intensity += 1.72 * lightsAbove;
     lights.key.color.lerp(C(0xecf6ff), lightsAbove);
   }
-  // Project the current light into road coordinates once per frame. No shadow-map pass.
+  // Project the current light into road coordinates once per frame. Keep the cheap contact projection on Low.
   const key = lights.key.position;
   const sx = -(key.x * f.cos + key.z * f.sin) / key.y;
   const sz = (key.z * f.cos - key.x * f.sin) / key.y;
+  lights.key.target.position.copy(model.root.position);
+  key.setLength(30).add(lights.key.target.position);
   const c = config();
   for (const road of b.road) {
     const u = road.uniforms;
+    u.projectShadow.value = tier === 3 ? 1 : 0;
     u.carSize.value.set(car.x, s, car.psi, c.wb * 0.5);
     u.bodyShadow.value.set(c.W * 0.5, c.L * 0.5, sx * c.H, sz * c.H);
     for (let i = 0; i < 10; i++) {

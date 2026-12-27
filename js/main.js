@@ -47,7 +47,7 @@ import { cars, buildCar, applyFinish } from './cars.js';
 import { prefs, config, tcModes, career, bank } from './career.js';
 import { DT, pullOff, lanes, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 import { isFuelLane } from './services.js';
-import { toStation, makeSky, makeRoute, updateRoute } from './maps.js';
+import { surfMaps, toStation, makeSky, makeRoute, updateRoute } from './maps.js';
 import {
   makeFlow,
   updateFleet,
@@ -112,7 +112,7 @@ function probe(studio) {
     rand = randomSeed(777);
   const dome = shader(
     `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    `varying vec3 v; uniform float bay,day,gold,blue,haze,rain,squall,coast;
+    `varying vec3 v; uniform sampler2D clouds; uniform float bay,day,gold,blue,haze,rain,squall,coast;
  void main(){vec3 d=normalize(v);float y=d.y;
  vec3 c=mix(vec3(.028,.051,.09),vec3(.38,.5,.70),pow(1.-abs(y),3.4));
  c+=vec3(.09,.12,.18)*smoothstep(.55,1.,y);
@@ -128,11 +128,15 @@ function probe(studio) {
   vec3 sun=normalize(vec3(mix(.17,-.43,coast),.079+day*.32,-1.));
   float mu=max(0.,dot(d,sun));
   sky+=(vec3(1.,.42,.13)*gold+vec3(1.,.94,.82)*day)*(2.3*pow(mu,23.)+26.*pow(mu,630.));
+  vec2 uv=d.xz*.103/(max(y,0.)*1.65+.062);
+  float cloud=smoothstep(.32,.68,texture2D(clouds,uv).r*.68+texture2D(clouds,uv*1.84).r*.32);
+  sky=mix(sky,sky*vec3(.53,.61,.72)+vec3(.13,.16,.2)*(.4+day),cloud*(.51+.42*rain));
+  sky+=vec3(.39,.16,.056)*exp(-abs(y)*19.)*(1.-day)*(1.-coast);
   vec3 ground=vec3(.028,.034,.041)*(.65+1.85*day)+sky*horizon*(.15+.42*rain);
   c=mix(ground,sky,smoothstep(-.065,.01,y));
  }
  gl_FragColor=vec4(c,1.);}`,
-    { bay: studio ? 1 : 0, day: daylight, gold: sunset, blue: twilight, haze: fog,
+    { clouds: surfMaps().depth, bay: studio ? 1 : 0, day: daylight, gold: sunset, blue: twilight, haze: fog,
       rain: wet, squall: storm, coast: prefs.map === 2 ? 1 : 0 },
     { depthWrite: false },
   );
@@ -205,7 +209,7 @@ function probe(studio) {
   batch(rig);
   rig.add(sphere);
   // Keep only the current driving probe and the studio probe resident.
-  const size = !studio && prefs.quality === 2 ? 128 : 256;
+  const size = !studio && prefs.quality >= 2 ? 128 : 256;
   const rt = pmrem.fromScene(rig, studio ? 0.003 : 0.001 + 0.032 * fog, 0.1, 90, { size });
   rt.texture.name = key;
   probes[id]?.dispose();
@@ -319,7 +323,7 @@ function initRenderer() {
     info &&
     /SwiftShader|llvmpipe|Software Rasterizer|Software Adapter/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
   );
-  if (slowMachine && read('settings.v2', {}).quality === undefined) prefs.quality = 2;
+  if (slowMachine && read('settings.v2', {}).quality === undefined) prefs.quality = 3;
   halfFloat =
     renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
   scene = new T.Scene();
@@ -332,7 +336,7 @@ function initRenderer() {
   bloom = new UnrealBloomPass(V2(256, 128), 0.31, 0.33, 1.34);
   const bloomResize = bloom.setSize.bind(bloom);
   bloom.setSize = (w, h) => {
-    const f = prefs.quality === 0 ? 0.74 : 0.49;
+    const f = prefs.quality === 0 ? 0.74 : prefs.quality === 1 ? 0.54 : 0.36;
     bloomResize(max(96, (w * f) | 0), max(60, (h * f) | 0));
   };
   composer.addPass(bloom);
@@ -343,7 +347,13 @@ function initRenderer() {
     rim = new T.DirectionalLight(0xaccfff, 1.31);
   key.position.set(-6, 8, -3);
   rim.position.set(2, 6, 5);
-  scene.add(hemi, key, rim);
+  scene.add(hemi, key, key.target, rim);
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  Object.assign(key.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 0.3, far: 65 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.bias = -0.00024;
+  key.shadow.normalBias = 0.023;
   lights = { hemi, key, rim };
   reflector = createMirror();
   resize();
@@ -353,17 +363,17 @@ function resize() {
   viewportH = max(1, innerHeight);
   const studio = mode === 'garage',
     q = prefs.quality;
-  const cap = studio ? [1.75, 1.4, 0.88][q] : [1.65, 1.18, 0.82][q];
-  const budget = studio ? [3900000, 2400000, 1100000][q] : [3300000, 1920000, 970000][q];
+  const cap = studio ? [2, 1.5, 1.12, 0.88][q] : [2, 1.35, 1, 0.82][q];
+  const budget = studio ? [3900000, 2400000, 1600000, 1100000][q] : [3300000, 1920000, 1380000, 970000][q];
   const limit = slowMachine && prefs.dynamic ? min(budget, studio ? 810000 : 520000) : budget;
   ratio =
-    min(devicePixelRatio * [1.12, 1, 0.84][q], cap, sqrt(limit / (viewportW * viewportH))) * (studio ? 1 : scaleFactor);
+    min(devicePixelRatio * [1.16, 1, 1, 0.84][q], cap, sqrt(limit / (viewportW * viewportH))) * (studio ? 1 : scaleFactor);
   const w = max(20, round(viewportW * ratio)),
     h = max(20, round(viewportH * ratio));
   renderer.setSize(w, h, false);
   cam.aspect = viewportW / viewportH;
   cam.updateProjectionMatrix();
-  const aa = halfFloat && q !== 2 ? (studio ? 4 : q === 0 ? 4 : 2) : 0;
+  const aa = halfFloat && q < 2 ? (studio ? 4 : q === 0 ? 4 : 2) : 0;
   for (const t of [composer.renderTarget1, composer.renderTarget2]) {
     if (t.samples !== aa) {
       t.dispose();
@@ -371,14 +381,22 @@ function resize() {
     }
   }
   composer.setSize(w, h);
-  const rp = studio ? [0.79, 0.6, 0.46][q] : [0.56, 0.395, 0.26][q];
+  const rp = studio ? [0.79, 0.6, 0.51, 0.46][q] : [0.56, 0.395, 0.32, 0.26][q];
   reflector.target.setSize(max(64, round(w * rp)), max(48, round(h * rp)));
-  bloom.enabled = halfFloat && q !== 2;
+  const size = studio ? 0 : [2048, 1024, 512, 0][q];
+  const shadow = lights.key.shadow;
+  renderer.shadowMap.enabled = lights.key.castShadow = size > 0;
+  if (shadow.mapSize.x !== size) {
+    shadow.map?.dispose();
+    shadow.map = null;
+    shadow.mapSize.set(size, size);
+  }
+  bloom.enabled = halfFloat && q < 3;
   bloom.strength = studio ? 0.144 : 0.27;
   bloom.threshold = studio ? 2.25 : 1.14;
   film.uniforms.res.value.set(w, h);
   film.uniforms.aspect.value = cam.aspect;
-  film.uniforms.fx.value = q === 2 ? 0 : 1;
+  film.uniforms.fx.value = q >= 2 ? 0 : 1;
   resizeHUD();
 }
 function createMirror() {
@@ -424,6 +442,9 @@ function changeModel() {
   if (model) dropGroup(model.root);
   const c = config();
   model = buildCar(c, prefs);
+  for (const part of [model.shell, model.unsprung]) part.traverse((o) => {
+    if (o.isMesh && !o.material.transparent) o.castShadow = o.receiveShadow = true;
+  });
   const lamps = (model.reverseLights = new T.Group());
   const lens = c.van ? new T.BoxGeometry(0.095, 0.048, 0.014) : new T.BoxGeometry(0.16, 0.055, 0.036);
   const white = new T.MeshBasicMaterial({ color: 0xf4fbff, toneMapped: false });
@@ -437,6 +458,7 @@ function changeModel() {
   lamps.visible = false;
   model.tail.add(lamps);
   scene.add(model.root);
+  model.shafts.visible = false;
   model.signals(false, false, false, 0, 0, 1, 0, true);
 }
 
@@ -975,8 +997,10 @@ function drawScene(dt = 0, first = false) {
     updateRoute(dt, reverseView);
     const { daylight = 0, fog = 0, twilight = 0 } = weather[prefs.weather];
     renderer.toneMappingExposure = 1.065 - 0.18 * dusk - 0.23 * daylight + 0.06 * twilight + 0.05 * underground;
-    bloom.threshold = 1.14 + 0.79 * daylight + 0.24 * dusk;
-    bloom.strength = 0.265 + 0.075 * fog + 0.04 * wetness - 0.08 * daylight;
+    bloom.threshold = 1.68 + 1.32 * daylight + 0.68 * dusk;
+    bloom.strength = [0.24, 0.21, 0.17, 0][prefs.quality] + 0.04 * fog + 0.03 * wetness - 0.06 * daylight;
+    model.shafts.visible = prefs.quality < 3 && !daylight;
+    model.scatter.uniforms.power.value = (car.hi ? 0.12 : 0.049) * (1 + fog * 2.4 + wetness * 0.85);
     updateFleet(reverseView);
     updateMist(dt);
     updateInterior(dt);
@@ -994,6 +1018,8 @@ function drawScene(dt = 0, first = false) {
     }
     renderHUD(dt);
   }
+  // Only the main camera refreshes shadows, never the wet-road or rear-view passes.
+  renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled;
   composer.render(dt);
   needScene = false;
 }
@@ -1045,7 +1071,7 @@ function startRun(restart = false, saved = null) {
     interior.wasActive = false;
     cam.clearViewOffset();
     cam.up.set(0, 1, 0);
-    scaleFactor = prefs.dynamic && slowMachine ? [0.71, 0.614, 0.54][prefs.quality] : 1;
+    scaleFactor = prefs.dynamic && slowMachine ? [0.71, 0.614, 0.58, 0.54][prefs.quality] : 1;
     resize();
     refreshConditions();
     $('garage').hidden = true;
@@ -1130,6 +1156,7 @@ function returnGarage() {
   }
   for (const a of model.glows) a.visible = true;
   applyFinish(model, config());
+  model.shafts.visible = false;
   model.signals(false, false, false, 0, 0, 1, 0, true);
   viewing.idle = 0;
   setPhoto(false);
@@ -1152,6 +1179,7 @@ function cameraGarage() {
   lights.hemi.color.set(0xe8f3ff);
   lights.hemi.intensity = 0.83;
   lights.key.color.set(0xe3f0ff);
+  lights.key.target.position.set(0, 0, 0);
   lights.key.position.set(-6, 8, -3);
   lights.key.intensity = 1.46;
   lights.rim.color.set(0xaccfff);
@@ -1325,7 +1353,7 @@ function adaptFrame(dt) {
   adaptiveCount++;
   if (adaptiveTime < 1.81 || adaptiveCount < 12) return;
   const target = adaptiveTime / adaptiveCount,
-    lo = [0.71, 0.614, 0.54][prefs.quality];
+    lo = [0.71, 0.614, 0.58, 0.54][prefs.quality];
   let next = scaleFactor;
   if (target > 0.0195) next = max(lo, scaleFactor - (target > 0.031 ? 0.151 : 0.083));
   else if (target < 0.0178) next = min(1, scaleFactor + 0.034);

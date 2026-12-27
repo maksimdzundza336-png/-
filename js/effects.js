@@ -102,7 +102,7 @@ export function updateMist(dt) {
     mat = rain.material.uniforms;
   rain.visible = alpha > 0.016;
   if (rain.visible) {
-    rain.geometry.instanceCount = floor([1632, 1120, 610][q] * (0.87 + 0.7 * storm));
+    rain.geometry.instanceCount = floor([1632, 1120, 865, 610][q] * (0.87 + 0.7 * storm));
     mat.runoff.value = alpha * (0.71 + storm * 0.856) * (visibleView === 2 ? 0.67 : 1);
     mat.t.value = raceTime;
     mat.wind.value.copy(world.R.forward.value).multiplyScalar(car.u);
@@ -112,7 +112,7 @@ export function updateMist(dt) {
   const v = V();
   function plume(x, s, w, l, spd, t, id, player = false, dir = 1) {
     if (spd < 8 || abs(s - car.s) > 127) return;
-    const count = player ? 9 : q === 2 ? 3 : 6;
+    const count = player ? 9 : q === 3 ? 3 : 6;
     for (let i = 0; i < count; i++) {
       const age = mod(raceTime * 2.421 + i / count + id * 0.136, 1);
       const trail = 0.465 + l * 0.44 + age * min(player ? 4.17 : 8.74, spd * 0.179);

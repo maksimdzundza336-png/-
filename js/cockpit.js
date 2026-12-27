@@ -532,14 +532,14 @@ export function makeInterior() {
     );
   }
   const dial = dialTexture(896, 332);
-  sheet(dashboard, lit(0xffffff, 1.56, { map: dial }), 0, -0.006, 0.056, 0.371, 0.151);
+  sheet(dashboard, lit(0xffffff, 1.76, { map: dial }), 0, -0.006, 0.056, 0.371, 0.151);
   const media = group(cabin, 0.417, -0.207, -0.701);
   media.rotation.y = -0.216;
   box(media, m.steel, 0, 0, -0.011, 0.381, 0.171, 0.033, 0.009);
   box(media, m.black, 0, 0, -0.001, 0.375, 0.166, 0.019, 0.008);
   const nav = dialTexture(700, 306),
     map = navTexBase();
-  sheet(media, lit(0xc1e5ff, 1.06, { map: nav }), 0, 0, 0.009, 0.355, 0.148);
+  sheet(media, lit(0xc1e5ff, 1.23, { map: nav }), 0, 0, 0.009, 0.355, 0.148);
   for (let s of [-1, 1]) {
     const lever = group(cabin, -0.059, -0.266, -0.611);
     beam(lever, m.black, [0.051 * s, -0.021, 0], [0.208 * s, 0.028, 0.021], 0.017, 0.019);
@@ -744,7 +744,7 @@ export function updateInterior(dt) {
     else drawInstruments(b.dial);
     b.drawn = raceTime;
   }
-  if (!b.wasActive || frame % [1, 2, 3][prefs.quality] === 0) {
+  if (!b.wasActive || frame % [1, 2, 3, 4][prefs.quality] === 0) {
     const a = b.rear,
       save = renderer.getRenderTarget();
     b.root.visible = false;
