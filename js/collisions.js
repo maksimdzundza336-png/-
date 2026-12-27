@@ -5,7 +5,7 @@ export function contact(p, b, dx, dz, band, sw) {
   const side = sign(dx) || sign(b.x) || 1,
     along = sign(dz) || 1;
   const vx = p.dx - b.dx,
-    vs = p.u * cos(p.psi) - p.v * sin(p.psi) - b.dir * b.u;
+    vs = (p.gear < 0 ? -p.u : p.u) * cos(p.psi) - p.v * sin(p.psi) - b.dir * b.u;
   const lateral = sw - abs(dx),
     depth = band - abs(dz);
   // Compare times since crossing the two faces of the expanded rectangle.
@@ -34,5 +34,5 @@ export function deflect(p, side, relSpeed) {
   p.psi -= side * min(0.052, impulse * 0.023);
   p.yaw = -side * (0.052 + 0.053 * impulse);
   p.delta = side * min(0, p.delta * side);
-  p.dx = p.u * sin(p.psi) + p.v * cos(p.psi);
+  p.dx = (p.gear < 0 ? -p.u : p.u) * sin(p.psi) + p.v * cos(p.psi);
 }

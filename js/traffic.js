@@ -1244,6 +1244,9 @@ export function flashBeam() {
 }
 function planTraffic() {
   const headway = lerp(1.36, 0.58, prefs.density / 100);
+  const c = config(), longitudinal = abs(cos(car.psi)), lateral = abs(sin(car.psi));
+  const halfWidth = (c.W * longitudinal + c.L * lateral) * 0.5;
+  const halfLength = (c.L * longitudinal + c.W * lateral) * 0.5;
   for (const b of flow) {
     const mask = footprint(b),
       length = b.type.l;
@@ -1258,16 +1261,27 @@ function planTraffic() {
         lead = e.u;
       }
     }
-    const dp = (car.s - b.s) * b.dir;
-    if (b.dir === car.dir && dp > 0 && abs(car.x - b.x) < (config().W + b.type.w) * 0.5 + 0.38 && dp < ahead + 5) {
-      ahead = dp - (config().L + length) * 0.5;
-      lead = car.ds * b.dir;
+    const dp = (car.s - b.s) * b.dir, playerSpeed = car.ds * b.dir;
+    const space = dp - halfLength - length * 0.5;
+    const playerAhead = dp > 0 && space < ahead && space <= clamp(45 + 1.2 * (b.u - playerSpeed), 45, 80)
+      && abs(car.x - b.x) < halfWidth + b.type.w * 0.5 + 0.38;
+    if (playerAhead) {
+      ahead = space;
+      lead = max(0, playerSpeed);
     }
     const relative = b.u - lead;
-    const gap = max(3, 3 + headway * b.u * 0.768 + (b.u * relative) / 6.8);
+    const gap = (playerAhead ? 5 : 3) + max(0, headway * b.u * 0.768 + (b.u * relative) / 6.8);
     const desired = cruise(b.kind, b.lane, b.pace) * (1 - 0.048 * wetness - 0.079 * storm);
     const acc = (length > 6 ? 1.1 : 1.72) * (1 - pow(b.u / desired, 4) - sqr(gap / max(0.42, ahead)));
     b.a = clamp(acc, -6.9, 2.87);
+    if (playerAhead) {
+      // Reserve five metres between bumpers, including travel by an approaching player.
+      const closing = max(0, relative);
+      const required = closing * (closing - 2 * min(0, playerSpeed)) / (2 * max(0.1, space - 5));
+      if (closing > 0) b.a = min(b.a, -required);
+      if (lead < 0.1 && space <= 5.3) b.u = b.a = 0;
+      if (b.a < 0 || b.u === 0) b.brake = 0.33;
+    }
     if (prefs.ai !== 0 && !b.indicator && b.nextThink < raceTime) {
       const close = ahead < gap * 1.46 && lead < desired - 1.4;
       b.nextThink = raceTime + thinkDelay();
@@ -1451,7 +1465,7 @@ function bump(b, dx, dz, band, sw, hLen) {
   if (mode !== 'drive') return;
   if (nose) {
     p.s = b.s - along * (band + 0.045);
-    if (b.dir !== p.dir) {
+    if (b.dir !== (p.gear < 0 ? -p.dir : p.dir)) {
       // Slow head-on contacts stop both vehicles. Separate the bumpers and
       // steer the other driver around us before they regain cruising speed.
       b.u = 0;
