@@ -148,12 +148,18 @@ export function motionStep(h, roadGrip, underground) {
     lr = c.wb * c.weight;
   const mu = c.mu * (roadGrip + (1 - roadGrip) * c.grip * 0.098) * (1 - 0.047 * min(1, abs(p.ay) / g));
   // Speed-sensitive steering rack + heading hold on release. No lane coordinates are sampled.
-  const stick = controls.steer;
-  p.wheel = move(
-    p.wheel,
-    stick,
-    h * (stick === 0 ? 8.53 : stick * p.wheel < 0 ? 14.67 : lerp(10.42, 7.9, ease(17, 81, U))),
-  );
+  const stick = controls.steer,
+    releasing = drive > 0 && stick === 0,
+    steeringSpeed = ease(20, 75, U);
+  if (releasing) {
+    // Ease out of full lock while keeping small corrections short at speed.
+    const returnRate = lerp(7, 11, steeringSpeed) * (2 - abs(p.wheel));
+    p.wheel = damp(p.wheel, 0, returnRate, h);
+    if (abs(p.wheel) < 0.0001) p.wheel = 0;
+  } else {
+    const rate = stick === 0 ? 8.53 : stick * p.wheel < 0 ? 14.67 : lerp(10.42, 7.9, ease(17, 81, U));
+    p.wheel = move(p.wheel, stick, h * rate);
+  }
   const rack = (0.691 * (1 + 0.878 * ease(30, 88, U))) / (1 + 0.00439 * U * U);
   const input = p.wheel * (0.63 + 0.37 * sqr(p.wheel));
   const facing = cos(p.psi),
@@ -179,7 +185,8 @@ export function motionStep(h, roadGrip, underground) {
   const delta = drive < 0
     ? (input * rack) / (1 + 0.018 * U * U)
     : base + input * rack - correction * 1.153 * autoReturn * (1 - p.hand * 0.72) + counter;
-  p.delta = damp(p.delta, clamp(delta, -0.61, 0.61), lerp(18, 26, ease(20, 75, U)), h);
+  const rackRate = releasing ? lerp(12, 17, steeringSpeed) : lerp(18, 26, steeringSpeed);
+  p.delta = damp(p.delta, clamp(delta, -0.61, 0.61), rackRate, h);
   const low = drive < 0 ? 0 : ease(0.73, 5.71, U),
     v = max(3.7, U);
   p.af = p.delta - atan((p.v + lf * p.yaw) / v);

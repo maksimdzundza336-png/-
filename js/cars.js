@@ -902,6 +902,7 @@ export function applyFinish({ m, appearance }, c) {
     rim = appearance.rims[i];
   m.paint.color.set(colors[appearance.paints[i]][1]);
   Object.assign(m.paint, coatings[finish]);
+  m.paint.userData.finishIntensity = coatings[finish].envMapIntensity;
   m.alloy.color.set(rims[rim][1]);
   m.alloy.roughness = [0.373, 0.243, 0.295, 0.235, 0.144][rim];
   m.caliper.color.set(calipers[appearance.calipers[i]][1]);
@@ -995,8 +996,9 @@ function carMaterials(c) {
     glass: new T.MeshPhysicalMaterial({
       color: 0x0c1b27,
       roughness: 0.078,
-      metalness: 0.26,
-      clearcoat: 0.85,
+      metalness: 0.12,
+      ior: 1.52,
+      clearcoat: 0.91,
       clearcoatRoughness: 0.045,
       envMapIntensity: 0.94,
       transparent: true,
@@ -1483,6 +1485,7 @@ function greenhouse(p, m, G) {
   const { c, i, rs, sedan, w, h, top, windowFront, roofBack, aLine, cLine, halfGlass, glassY, glassPos, rearSet } = G;
   const body = group(p);
   const windows = group(p);
+  const seating = group();
   // Curved windscreens. Each border is sampled from the glass surface itself.
   m.glass.side = T.DoubleSide;
   m.glass.forceSinglePass = true;
@@ -1661,7 +1664,7 @@ function greenhouse(p, m, G) {
     );
     if (i < 2) beam(mirror, m.piano, [s * 0.112, 0.09, -0.034], [s * 0.045, 0.106, -0.048], 0.019, 0.019);
     // Seatbacks, halos and belt guide visible under the tinted glass
-    const seat = group(body, 0.405 * s, min(0, h - 1.393), 0.411);
+    const seat = group(seating, 0.405 * s, min(0, h - 1.393), s < 0 ? 0.36 : 0.411);
     box(seat, m.seat, 0, 0.813, 0, 0.453, 0.672, 0.174, 0.083, 2).rotation.x = 0.199;
     box(seat, m.rubber, 0, 1.156, 0.069, 0.262, 0.213, 0.158, 0.067, 2).rotation.x = 0.096;
     pipe(
@@ -1694,7 +1697,14 @@ function greenhouse(p, m, G) {
   }
   batch(body);
   batch(windows);
-  return { body, windows };
+  // Keep the two seats and driver controls in one reversible batch.
+  const column = group(seating, -0.405, h - 0.51, -0.38);
+  column.rotation.x = -0.24;
+  hoop(column, m.rubber, 0, 0, 0, 0.173, 0.019, 'z', 28, TAU, 6);
+  box(column, m.trim, 0, -0.01, 0, 0.32, 0.046, 0.03);
+  cyl(column, m.seat, 0, 0, 0, 0.064, 0.055, 'z', 16);
+  body.add(batch(seating));
+  return { body, windows, seating };
 }
 
 /* ── CLADDING ── */
@@ -3791,7 +3801,7 @@ export function buildCar(c, appearance) {
   applyFinish({ m, appearance }, c);
   coachwork(shell, m, G);
   batch(shell);
-  const { body: cabin, windows } = greenhouse(body, m, G);
+  const { body: cabin, windows, seating } = greenhouse(body, m, G);
   const { pods, pipes, fascia, nose, tail, wing } = buildEnds(body, m, G);
   const wheels = [],
     { hub, rotor } = wheelAssembly(c, m);
@@ -3871,6 +3881,7 @@ export function buildCar(c, appearance) {
     tail,
     wing,
     cabin,
+    seating,
     windows,
     m,
     G,

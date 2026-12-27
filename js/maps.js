@@ -63,7 +63,7 @@ import {
 import { bays, parked, pumps } from './services.js';
 import { period, underpasses, paved, rightEdge, dividerWidth, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 /* ── SKY ── */
-// Tileable value noise. Pack asphalt aggregate, two slope channels and a water-depth field.
+// Tileable asphalt aggregate, slopes (RG), dry roughness (B) and water depth.
 function surfMaps() {
   if (texCache.roadmaps) return texCache.roadmaps;
   const n = 1024,
@@ -103,7 +103,7 @@ function surfMaps() {
       albedo[k + 3] = 255;
       normal[k] = 128 + (h[y * n + ((x + 1) & j)] - h[y * n + ((x - 1) & j)]) * 235;
       normal[k + 1] = 128 + (h[((y + 1) & j) * n + x] - h[((y - 1) & j) * n + x]) * 235;
-      normal[k + 2] = 246;
+      normal[k + 2] = 255 * (0.79 + 0.35 * val);
       normal[k + 3] = 255;
       mask[k] = 255 * (wet[i] + 0.466);
       mask[k + 1] = 255 * lerp(0.45, 0.05, ease(0.476, 0.635, wet[i] + 0.466));
@@ -527,8 +527,15 @@ function roadShader(R) {
       `
  uniform vec4 carsNear[10];
  uniform vec4 carLight[10];
- uniform vec4 carSize;
+ uniform vec4 carSize, bodyShadow;
+ // Project the chassis towards the road, with a wider penumbra away from the tyres.
+ float softCast(vec2 pos,vec2 size,vec2 offset){
+  vec2 edge=abs(pos-offset*.61)-size+.18-abs(offset)*.26;
+  float blur=.35+.19*length(offset);
+  return 1.-(.31+.21*day)*(1.-smoothstep(.02,blur,length(max(edge,vec2(0.)))));
+ }
  uniform sampler2D wearMap;
+ uniform float region;
  void main(){
  float dist=distance(cameraPosition,wp);
  vec3 v=normalize(cameraPosition-wp);
@@ -542,7 +549,9 @@ function roadShader(R) {
  vec3 water=texture2D(depth,p*vec2(.095,.074)).rgb;
  vec2 wear=texture2D(wearMap,p/vec2(14.8,60.)+vec2(.5,0.)).rg;
  float wd=water.r;
- float rough=mix(.791,water.g,wetness);
+ vec3 grain=texture2D(slopes,g0).rgb;
+ float dryRough=clamp(grain.b-.19*wear.g,.5,.93);
+ float rough=mix(dryRough,water.g,wetness);
  rough+=wetness*(.129*(large.r-.44)-.151*smoothstep(.49,.7,wd)-.137*wear.g);
  rough=clamp(rough,.05,.849);
  float puddles=wetness*smoothstep(.377,.67,wd);
@@ -582,6 +591,10 @@ function roadShader(R) {
  float enamel=textureWear*(.67+.33*smoothstep(.18,.39,large.r))*(1.-.33*wear.r);
  road=mix(road,vec3(.761,.789,.822),lines*enamel);
  road=mix(road,vec3(.966,.477,.044),yellow*enamel);
+ // Narrow concrete drainage channel and expansion joints inside the curb.
+ float gutter=stripe(curb-8.29,.086,aa);
+ float joint=stripe(wrap(along,4.),.018,da)*(1.-smoothstep(18.,42.,dist));
+ road=mix(road,vec3(.145,.149,.151)*(.59+large.r)*(1.-.78*joint),gutter);
  road=mix(road,vec3(.038,.038,.041),bridge*.795);
  float t=passage;
  vec3 tint=mix(lamps(along),vec3(1.,.391,.132),t);
@@ -604,12 +617,17 @@ function roadShader(R) {
  vec3 col=road*(base+hit*3.12*wash);
  float beads=max(lines,yellow)*enamel;
  col+=beads*hit*wash*road*(.81+1.22*grit.r);
- col+=tint*nearLight*night*(.008+.021*worn)*(.26+large.r+grit.r);
- col+=day*(1.-t)*vec3(.961,.846,.628)*pow(max(0.,dot(v,normalize(vec3(.153,.359,1.)))),107.)*(.31+grit.r);
+ // Grazing highlights follow the sky's sun and tighten over polished wheel paths.
+ vec2 tilt=(grain.rg-.5)*(.22-.16*wetness)*(1.-.63*beads);
+ vec3 normalRoad=normalize(vec3(tilt.x,1.,-tilt.y));
+ vec3 sun=normalize(vec3(mix(.17,-.43,step(1.5,region)),.079+day*.32,-1.));
+ float shine=pow(max(0.,dot(reflect(-v,normalRoad),sun)),mix(152.,39.,rough));
+ col+=tint*nearLight*night*(.008+.021*worn)*(.26+large.r+grit.r)*(1.+tilt.y*2.);
+ col+=(day*vec3(.961,.846,.628)+dusk*vec3(.54,.213,.068))*(1.-t)*shine*(1.-rough)*(.59+.8*grit.r);
  col+=marker*vec3(2.3,1.06,.279)*(.17+hit);
  float fres=pow(1.-max(.0,v.y),4.);
  if(wetness>.018){
-   vec2 slope=((texture2D(slopes,g0).rg-.5)*1.15+(texture2D(slopes,g1).rg-.5)*.51)*(1.-.58*puddles);
+   vec2 slope=((grain.rg-.5)*1.15+(texture2D(slopes,g1).rg-.5)*.51)*(1.-.58*puddles);
    float rr=rough*.73;
    vec3 reflected=mirrorAt(wp,slope,rr);
    vec3 hazeSpec=min(reflected,vec3(2.73))*(.087+.43*fres)*(.49+.55*puddles)*(.4+.95*large.r);
@@ -632,8 +650,11 @@ function roadShader(R) {
  float sh=1.;
  if(radial<6.){
   vec2 q=p-vec2(carSize.x,carSize.y);
-  float yaw=carSize.z;q=vec2(q.x*cos(yaw)-q.y*sin(yaw),q.y*cos(yaw)+q.x*sin(yaw));
-  sh=carShadow(q,carSize.w,.967,2.423);
+  float yaw=carSize.z;
+  mat2 local=mat2(cos(yaw),sin(yaw),-sin(yaw),cos(yaw));
+  q=local*q;
+  sh=carShadow(q,carSize.w,bodyShadow.x,bodyShadow.y);
+  sh*=softCast(q,bodyShadow.xy,local*bodyShadow.zw);
   float back=exp(-abs(q.y+2.53)*1.315)*soft((abs(q.x)-.613)*1.781);
   col+=vec3(.671,.002,.0015)*back*(.289+warning*1.1)*(.32+wetness)*(.52+grit.r);
  }
@@ -643,6 +664,7 @@ function roadShader(R) {
   vec4 glow=carLight[i];
   float d=length(max(vec2(.0),abs(r)-c.zw+vec2(.18,.28)));
   sh*=.192+.808*smoothstep(.0,.627,d);
+  if(abs(r.y)<c.w+4.)sh*=softCast(r,c.zw,glow.zw);
   r.y*=glow.y;
   float tail=-r.y-c.w;
   if(tail>-.352&&tail<15.){
@@ -662,6 +684,7 @@ function roadShader(R) {
       carsNear: range(10, () => new T.Vector4(0, -9999, 0, 0)),
       carLight: range(10, () => new T.Vector4()),
       carSize: new T.Vector4(),
+      bodyShadow: new T.Vector4(),
     },
   );
   Object.assign(m.uniforms, R);
@@ -696,8 +719,8 @@ function architectureShader(R) {
    vec3 view=normalize(cameraPosition-wp);
    float glass=pow(1.-abs(dot(normalize(nrm),view)),3.);
    float skyBand=smoothstep(-5.,54.,wp.y);
-   col*=.79+.21*H;col+=vec3(.071,.043,.032)*dusk+vec3(.26,.37,.46)*day;
-   col+=fog*(.06+glass*.34)*(.63+skyBand)+tex.rgb*tex.rgb*.57*(1.-day);
+   col*=.79+.21*H;col+=tex.a*(vec3(.071,.043,.032)*dusk+vec3(.26,.37,.46)*day);
+   col+=fog*tex.a*(.06+glass*.34)*(.63+skyBand)+tex.rgb*tex.rgb*.57*(1.-day);
  }else if(style>2.5){
    col*=1.-dusk*.518;
  }else{
@@ -776,6 +799,11 @@ function windowAtlas() {
             }
           }
         }
+        // Reduce sky reflections on spandrels and vertical facade piers.
+        p.globalCompositeOperation = 'destination-out';
+        p.fillStyle = 'rgba(0,0,0,.63)';
+        for (let y = 0; y < 56; y++) p.fillRect(0, y * 18.33 + 14.4, w, 5);
+        for (let x = 0; x < 48; x++) p.fillRect(x * 21.33, 0, x % 4 ? 2 : 4, h);
       },
       true,
       true,
@@ -887,7 +915,10 @@ class RouteBatch {
 function routeSign(kind, region) {
   return cached('regional' + region + kind, () =>
     makeTex(384, 768, (p) => {
-      p.fillStyle = region === 1 ? '#16438b' : '#056c5d';
+      const enamel = p.createLinearGradient(0, 0, 208, 768);
+      enamel.addColorStop(0, region === 1 ? '#245aa2' : '#117f6c');
+      enamel.addColorStop(1, region === 1 ? '#113573' : '#045145');
+      p.fillStyle = enamel;
       p.fillRect(0, 0, 384, 768);
       p.strokeStyle = '#fff';
       p.lineWidth = 12;
@@ -1175,6 +1206,13 @@ function pineTexture() {
           }
         }
       }
+      const canopy = p.createLinearGradient(0, 0, 0, 1024);
+      canopy.addColorStop(0, 'rgba(178,194,112,.26)');
+      canopy.addColorStop(0.46, 'rgba(75,112,65,.04)');
+      canopy.addColorStop(1, 'rgba(8,22,30,.58)');
+      p.globalCompositeOperation = 'source-atop';
+      p.fillStyle = canopy;
+      p.fillRect(0, 0, 512, 1024);
     }),
   );
 }
@@ -1712,6 +1750,7 @@ function billboards(parent, cap, texture = glowTex(), add = true) {
 }
 function weatherUniforms() {
   return uniforms({
+    region: prefs.map,
     day: 0,
     twilight: 0,
     mist: 0,
@@ -1782,6 +1821,7 @@ function changeRegion(set) {
   set.gantries = range(4, (k) => signMaterial(gantryTex(k)));
   set.signs = range(3, (k) => signMaterial(prefs.map ? routeSign(k, prefs.map) : roadsideSign(k)));
   set.region = prefs.map;
+  set.R.region.value = prefs.map;
 }
 function updateRoute(dt, reverse = false) {
   const b = world,
@@ -1882,19 +1922,6 @@ function updateRoute(dt, reverse = false) {
     }
     obs[index] = vehicle;
   }
-  for (let road of b.road) {
-    const u = road.uniforms;
-    u.carSize.value.set(car.x, s, car.psi, config().wb * 0.5);
-    for (let i = 0; i < 10; i++) {
-      const d = obs[i];
-      if (!d) {
-        u.carsNear.value[i].set(0, -9999, 0, 0);
-        continue;
-      }
-      u.carsNear.value[i].set(d.x, toStation(d.s), d.type.w * 0.5, d.type.l * 0.5);
-      u.carLight.value[i].set(d.brake > 0 ? 1 : 0, d.dir < 0 ? -1 : 1, 0, 0);
-    }
-  }
   scene.fog.color.copy(R.fog.value);
   scene.fog.density = fovFog;
   sky.dome.position.copy(cam.position);
@@ -1926,7 +1953,7 @@ function updateRoute(dt, reverse = false) {
   scene.environmentIntensity = 0.79 + 0.49 * spot + 0.59 * dusk + day * 1.12;
   if (day && underground < 0.98) {
     lights.key.color.set(0xfff1d5);
-    lights.key.position.set(6, 17, -8);
+    lights.key.position.set(prefs.map === 2 ? -7 : 4, 12, -14);
     lights.key.intensity = 3.86;
     lights.hemi.intensity = 2.63;
     lights.rim.intensity = 2.47;
@@ -1938,13 +1965,33 @@ function updateRoute(dt, reverse = false) {
     lights.key.intensity += 1.72 * lightsAbove;
     lights.key.color.lerp(C(0xecf6ff), lightsAbove);
   }
+  // Project the current light into road coordinates once per frame. No shadow-map pass.
+  const key = lights.key.position;
+  const sx = -(key.x * f.cos + key.z * f.sin) / key.y;
+  const sz = (key.z * f.cos - key.x * f.sin) / key.y;
+  const c = config();
+  for (const road of b.road) {
+    const u = road.uniforms;
+    u.carSize.value.set(car.x, s, car.psi, c.wb * 0.5);
+    u.bodyShadow.value.set(c.W * 0.5, c.L * 0.5, sx * c.H, sz * c.H);
+    for (let i = 0; i < 10; i++) {
+      const d = obs[i];
+      if (!d) {
+        u.carsNear.value[i].set(0, -9999, 0, 0);
+        continue;
+      }
+      u.carsNear.value[i].set(d.x, toStation(d.s), d.type.w * 0.5, d.type.l * 0.5);
+      u.carLight.value[i].set(d.brake > 0 ? 1 : 0, d.dir, sx * d.type.h, sz * d.type.h);
+    }
+  }
   scene.environmentRotation.y = f.heading + 0.2 * sin((s * TAU) / 72);
-  model.m.paint.envMapIntensity = 1.23 + 0.72 * spot;
+  model.m.paint.envMapIntensity = model.m.paint.userData.finishIntensity * (0.86 + 0.49 * spot);
+  model.m.glass.envMapIntensity = 0.88 + 0.27 * spot + 0.16 * wetness;
   film.uniforms.rain.value = rain * (0.69 + storm * 0.517);
   film.uniforms.hit.value = car.shock;
   film.uniforms.motion.value = ease(49.96, 97, car.u);
   film.uniforms.clock.value = raceTime;
-  film.uniforms.cockpit.value = visibleView === 2 ? 1 : 0;
+  film.uniforms.cockpit.value = visibleView === 2 ? model.seating.scale.x : 0;
 }
 
 export {

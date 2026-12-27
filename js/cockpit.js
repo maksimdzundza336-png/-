@@ -650,10 +650,19 @@ export function updateInterior(dt) {
   const scale = height / 1.238;
   b.root.scale.set(scale, scale, 1);
   b.wheel.rotation.z = -p.delta * (14.45 / config().steer);
-  b.steering.position.x = lerp(-0.003, -0.061, ease(0.63, 1.45, aspect));
+  const side = model.seating.scale.x;
+  b.steering.position.x = -side * lerp(0.026, 0.145, ease(0.52, 1.55, aspect));
   b.steering.position.y = -0.284 + p.heave * 0.48 - p.pitch * 0.046;
   b.steering.rotation.x = -0.18 + p.pitch * 0.32;
-  b.cabin.position.x = (b.steering.position.x + 0.061) * 1.35;
+  b.cabin.position.x = (b.steering.position.x + 0.061 * side) * 1.35;
+  if (b.cabin.scale.x !== side) {
+    b.cabin.scale.x = side;
+    // Keep the cluster and navigation readable when their housings swap sides.
+    for (const screen of [b.dial, b.nav]) {
+      screen.repeat.x = side;
+      screen.offset.x = side < 0 ? 1 : 0;
+    }
+  }
   for (let i = 0; i < 2; i++) {
     const a = b.pillars[i],
       s = i === 0 ? -1 : 1;
@@ -666,18 +675,20 @@ export function updateInterior(dt) {
     const a = b.wipers[i],
       z = 1.31 + 0.021 * i,
       k = z * 1.238;
-    a.position.set((0.428 + 0.39 * i - 0.5) * k * aspect, -0.16 * k, -z);
-    a.rotation.z = -angle;
-    a.scale.set(k * clamp(aspect / 0.96, 0.53, 1), k, k);
+    a.position.set(side * (0.428 + 0.39 * i - 0.5) * k * aspect, -0.16 * k, -z);
+    a.rotation.z = -angle * side;
+    a.scale.set(side * k * clamp(aspect / 0.96, 0.53, 1), k, k);
   }
   const mk = clamp(aspect / 1.54, 0.41, 1) * (hasTouch() && aspect > 1 ? 0.854 : 1);
+  // Leave the top-left HUD controls clear in the right-hand layout.
+  const inset = side < 0 ? 0.12 : 0.035;
   b.mirror.scale.setScalar(mk);
   b.mirror.position.set(
-    0.245 * aspect - 0.035 * mk - (hasTouch() && aspect > 1 ? 0.071 : 0),
+    side * (0.245 * aspect - inset * mk - (hasTouch() && aspect > 1 ? 0.071 : 0)),
     0.323 + (1 - mk) * 0.009 - (aspect < 0.85 ? 0.054 : 0),
     -0.677,
   );
-  b.mirror.rotation.y = -0.119;
+  b.mirror.rotation.y = -0.119 * side;
   if (!b.wasActive || raceTime - b.drawn > 0.024) {
     drawInstruments(b.dial);
     b.drawn = raceTime;

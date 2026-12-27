@@ -252,11 +252,12 @@ const filmShader = {
   vec2 p=tex,off=p-.5;
   float edge=smoothstep(.16,.667,length(off));
   float wet=rain;
-  if(cockpit>.5){
+  if(abs(cockpit)>.5){
     wet*=smoothstep(.325,.54,p.y)*(1.-smoothstep(.866,.994,p.y))*(1.-smoothstep(.4,.51,abs(off.x)));
+    vec2 windshield=vec2(.5+off.x*cockpit,p.y);
     for(int i=0;i<2;i++){
       vec2 hinge=vec2(.428+.39*float(i),.34);
-      vec2 r=(p-hinge)*vec2(aspect,1.);float a=atan(r.y,-r.x);
+      vec2 r=(windshield-hinge)*vec2(aspect,1.);float a=atan(r.y,-r.x);
       float swept=(1.-smoothstep(.62,.664,length(r)))*smoothstep(.036,.155,length(r))*step(.045,a)*step(a,2.02);
       wet*=1.-swept*(1.-smoothstep(clearAngle-.24,clearAngle+.065,a)*.36);
     }
@@ -776,8 +777,8 @@ function changeView(dt, snap = false) {
       break;
     }
     case 2:
-      pos.set(-0.362 + r.side * 0.045, hp - 0.249 + p.heave * 0.67, -0.063);
-      aim.set(-0.336, hp - 1.256 + r.pitch * 6.43, -17.84);
+      pos.set(-0.405 * model.seating.scale.x + r.side * 0.045, hp - 0.249 + p.heave * 0.67, -0.063);
+      aim.set(-0.28 * model.seating.scale.x, hp - 1.256 + r.pitch * 6.43, -17.84);
       roll = r.roll * 0.748;
       fov = 63.5;
       break;
@@ -953,6 +954,7 @@ function continueRun(a) {
 function drawScene(dt = 0, first = false) {
   frame++;
   renderer.info.reset();
+  model.seating.scale.x = prefs.driverSide ? -1 : 1;
   if (mode === 'garage') updateBay(dt);
   else {
     scene.environment = probe(false);
