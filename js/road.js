@@ -30,13 +30,12 @@ export function pullOff(s) {
 }
 export const pumpOffsets = [-39, -25, -7, 7, 25, 39];
 export function dividerWidth(s) {
-  const bay = pullOff(s);
-  return bay.type === 'gas' ? 5 * ease(144, 80, abs(bay.offset)) : 0;
+  return 5 * ease(144, 80, abs(pullOff(s).offset));
 }
 export function rightEdge(s) {
   const bay = pullOff(s), d = abs(bay.offset);
-  if (bay.type === 'gas') return paved + 5 * ease(216, 144, d) + (25 - paved - 5) * ease(144, 80, d);
-  return paved + (18 - paved) * ease(216, 80, d);
+  const outer = bay.type === 'gas' ? 25 : 42;
+  return paved + 5 * ease(216, 144, d) + (outer - paved - 5) * ease(144, 80, d);
 }
 export function routeAt(s, out = {}) {
   const expressway = prefs.map === 1,

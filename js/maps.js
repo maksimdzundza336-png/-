@@ -48,7 +48,6 @@ import {
   model,
   world,
   lights,
-  renderer,
   film,
   cam,
   visibleView,
@@ -61,7 +60,8 @@ import {
   underground,
 } from './main.js';
 
-import { period, underpasses, paved, rightEdge, dividerWidth, pumpOffsets, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
+import { bays, parked, pumps } from './services.js';
+import { period, underpasses, paved, rightEdge, dividerWidth, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 /* ── SKY ── */
 // Tileable value noise. Pack asphalt aggregate, two slope channels and a water-depth field.
 function surfMaps() {
@@ -115,6 +115,58 @@ function surfMaps() {
   for (let t of Object.values(maps)) t.anisotropy = 6;
   texCache.roadmaps = maps;
   return maps;
+}
+// One repeat spans all four lanes. Red holds rubber and bitumen, green holds
+// polished wheel paths. Wrap the brush strokes across both atlas boundaries.
+function roadWear() {
+  return cached('roadWear', () =>
+    makeTex(
+      768,
+      1536,
+      (p, w, h) => {
+        const rand = randomSeed(24067);
+        p.fillStyle = '#000';
+        p.fillRect(0, 0, w, h);
+        p.scale(w / 14.8, h / 60);
+        p.lineCap = 'round';
+        function trace(path, width, color) {
+          p.lineWidth = width;
+          p.strokeStyle = color;
+          for (const dx of [0, -14.8, 14.8]) {
+            for (const dy of [0, -60, 60]) {
+              p.beginPath();
+              for (const [x, y] of path) p.lineTo(x + dx, y + dy);
+              p.stroke();
+            }
+          }
+        }
+        for (let i = 0; i < 132; i++) {
+          const x = (i % 4 + 0.5) * 3.7 + (rand() - 0.5) * 0.78,
+            y = rand() * 60,
+            length = 2 + rand() * 16,
+            drift = (rand() - 0.5) * (i < 6 ? 3.4 : 0.58);
+          for (const side of [-0.8, 0.8]) {
+            const line = range(9, (k) => [x + side + drift * sqr(k / 8), y + length * k / 8]);
+            trace(line, 0.045 + rand() * 0.19, i < 6 ? '#ff501e75' : '#44ff0020');
+            if (i < 6) trace(line, 0.127, '#ff250052');
+          }
+        }
+        for (let i = 0; i < 46; i++) {
+          let x = rand() * 14.8, y = rand() * 60;
+          const path = [[x, y]], a = rand() * TAU;
+          for (let k = 0; k < 22; k++) {
+            x += 0.089 * cos(a) + (rand() - 0.5) * 0.132;
+            y += 0.11 * sin(a) + (rand() - 0.5) * 0.21;
+            path.push([x, y]);
+          }
+          trace(path, 0.056, '#ff000037');
+          trace(path, 0.024, '#ff0000ca');
+        }
+      },
+      false,
+      true,
+    ),
+  );
 }
 // Horizon atlas with three scales of offices, apartments and harbor facilities.
 function tokyo() {
@@ -339,16 +391,21 @@ function makeSky() {
  vec2 p=d.xz/(max(y,.0)*1.65+.062)*.103;
  float noise=texture2D(clouds,p+wind).r*.62+texture2D(clouds,p*1.84-wind).r*.27+texture2D(clouds,p*3.73).r*.11;
  float halo=exp(-abs(y)*8.);
- vec3 cloudCol=mix(vec3(.012,.034,.074),vec3(.117,.211,.337),halo);
- cloudCol*=mix(.33,1.16,noise);
+ float horizon=exp(-abs(y)*17.);
+ float cloudBank=smoothstep(.36,.63,noise);
+ vec3 cloudCol=mix(vec3(.004,.011,.037),vec3(.082,.172,.341),exp(-abs(y)*4.3));
+ cloudCol*=mix(.48,1.21,cloudBank);
  cloudCol*=1.-.42*storm;
- vec3 night=cloudCol+vec3(.024,.019,.016)*halo;
+ vec3 night=cloudCol+vec3(.055,.028,.022)*halo;
+ if(region<.5)night+=vec3(.163,.076,.046)*horizon*(.7+.3*sin(a*50.265));
  float pacific=step(1.5,region)*(1.-studio);
  vec3 sunDir=normalize(vec3(mix(.17,-.43,pacific),.079+day*.32,-1.));
  float intensity=max(0.,dot(d,sunDir));
  vec3 gold=mix(vec3(.222,.253,.543),vec3(1.43,.434,.194),exp(-abs(y)*3.))*mix(.67,1.47,noise);
  gold+=vec3(1.,.48,.21)*(pow(intensity,24.)+1.32*pow(intensity,584.)+5.*pow(intensity,13876.));
  vec3 sunset=mix(vec3(.055,.052,.205),vec3(.524,.305,.539),exp(-abs(y)*6.))*mix(.51,1.32,noise);
+ sunset+=vec3(.816,.197,.093)*exp(-abs(y-.042)*14.)*(1.13-.62*cloudBank);
+ gold+=vec3(.64,.298,.103)*pow(intensity,6.)*(1.-cloudBank);
  vec3 noon=mix(vec3(.09,.421,.984),vec3(.93,1.24,1.49),exp(-abs(y)*2.4));
  noon+=vec3(1.,.93,.85)*(.4*pow(intensity,16.)+16.*pow(intensity,16000.)+smoothstep(.56,.71,noise));
  vec3 c=mix(night,gold,dusk);
@@ -358,8 +415,9 @@ function makeSky() {
  if(region<.5||studio>.5){
    vec2 skyUV=vec2(fract(a),(.185+y*1.81));
    vec4 town=texture2D(cities,skyUV,studio*1.01);
-   vec3 urban=town.rgb*(.75+pow(town.b,2.)*1.84)+vec3(.006,.014,.027)*(.34+halo);
+   vec3 urban=town.rgb*(.85+pow(town.b,2.)*2.11)+vec3(.006,.014,.027)*(.34+halo);
    urban+=dusk*vec3(.105,.056,.047)*(.5+halo)+day*(1.-studio)*vec3(.319,.38,.483);
+   urban=mix(urban,c,(.08+.24*halo)*(1.-studio));
    c=mix(c,urban,town.a*(1.-smoothstep(.42,.46,y)));
  }else if(region<1.5){
    // Two ridgelines behind the pine canopy, stationary in azimuth.
@@ -442,18 +500,23 @@ float wrap(float x,float len){return mod(x+.5*len,len)-.5*len;}
 float haze(float d){return 1.-exp(-sq(d*fade));}
 vec3 fogAt(float d,vec3 col){
  vec3 shade=mix(fog,vec3(.095,.053,.029),tunnel);
- return mix(col,shade,clamp(haze(d),0.,1.));
+ float layer=exp(-max(wp.y-3.,0.)*.026)*(1.-tunnel);
+ float veil=haze(d*(.83+.22*layer));
+ return mix(col,shade*(.84+.16*layer),veil);
 }
 vec3 lamps(float s){return mix(vec3(1.,.509,.198),vec3(.51,.728,1.),smoothstep(-.36,.34,cos((s-21.)*.02181661565)));}
 float headlight(vec3 at){
  vec3 dp=at-player;
  float d=dot(dp,forward);
- float reach=mix(54.,152.,beam);
+ float reach=mix(64.,152.,beam);
+ if(d<=1.4||d>=reach)return 0.;
  float lateral=dot(dp.xz,vec2(-forward.z,forward.x));
- float x=abs(abs(lateral)-.696);
- float cone=1.-smoothstep(.264,1.195,x/(1.14+d*.213));
- float cut=1.-smoothstep(.59+beam*2.62,1.26+beam*3.1,dp.y-d*forward.y+d*.008);
- return cone*cut*smoothstep(.8,3.,d)*(1.-smoothstep(.21*reach,reach,d))*(.497+beam*.57);
+ float x=abs(lateral)-(.706+d*.026);
+ float cone=1.-smoothstep(.18,1.14,abs(x)/(.39+d*.195));
+ float core=soft(x/(.255+d*.083));
+ float cut=1.-smoothstep(.55+beam*2.62,1.18+beam*3.1,dp.y-d*forward.y+d*.009);
+ float spill=(.41*cone+.39*core)*cut*smoothstep(1.4,3.7,d);
+ return spill*(1.-smoothstep(.17*reach,reach,d))*(1.+beam*.51)*(1.-.88*day*(1.-passage));
 }
 `;
 function roadShader(R) {
@@ -465,6 +528,7 @@ function roadShader(R) {
  uniform vec4 carsNear[10];
  uniform vec4 carLight[10];
  uniform vec4 carSize;
+ uniform sampler2D wearMap;
  void main(){
  float dist=distance(cameraPosition,wp);
  vec3 v=normalize(cameraPosition-wp);
@@ -476,25 +540,27 @@ function roadShader(R) {
  vec3 grit=texture2D(albedo,g1).rgb;
  vec3 large=texture2D(albedo,g0).rgb;
  vec3 water=texture2D(depth,p*vec2(.095,.074)).rgb;
+ vec2 wear=texture2D(wearMap,p/vec2(14.8,60.)+vec2(.5,0.)).rg;
  float wd=water.r;
  float rough=mix(.791,water.g,wetness);
- rough-=.151*wetness*smoothstep(.49,.7,wd);
+ rough+=wetness*(.129*(large.r-.44)-.151*smoothstep(.49,.7,wd)-.137*wear.g);
  rough=clamp(rough,.05,.849);
  float puddles=wetness*smoothstep(.377,.67,wd);
  float s1=wrap(x,3.7);
- float worn=soft((abs(abs(s1)-.933))/.42);
- float asphalt=(.38+.626*grit.r+.612*large.r)*(1.-.176*worn);
+ float worn=soft((abs(s1)-1.02+(wd-.47)*.25)/.386);
+ float asphalt=max(.22,.125+.972*grit.r+.927*large.r);
+ asphalt*=(1.-.156*worn-.49*wear.r-.21*wear.g)*(.939+.147*wd);
  float edge=abs(x),dash=abs(wrap(along,15.));
- float aa=min(.235,fwidth(x)*.534+.004),da=min(1.17,fwidth(p.y)*.596+.017);
- float mid=stripe(s1,.074,aa)*(1.-smoothstep(3.006-da,3.006+da,dash));
+ float aa=min(.196,fwidth(x)*.505+.002),da=min(1.17,fwidth(p.y)*.55+.01);
+ float mid=stripe(s1,.082,aa)*(1.-smoothstep(3.006-da,3.006+da,dash));
  float plaza=abs(wrap(along-1872.,2160.));
  bool fuel=abs(wrap(along-1872.,4320.))<216.;
  float fork=1.-smoothstep(80.,144.,plaza);
- float extra=fuel ? 5.*(1.-smoothstep(144.,216.,plaza))+11.51*fork : 9.51*(1.-smoothstep(80.,216.,plaza));
+ float extra=5.*(1.-smoothstep(144.,216.,plaza))+(fuel ? 11.51 : 28.51)*fork;
  float extension=x>0. ? extra : 0.;
  float curb=edge-extension;
  float ramp=smoothstep(.01,1.,extension);
- if(fuel && plaza<144.)ramp=0.;
+ if(plaza<144.)ramp=0.;
  float lines=max(stripe(edge-7.433,.09,aa)*mix(1.,1.-smoothstep(1.,2.,dash),ramp),mid*(1.-smoothstep(7.3,7.5,edge)));
  float yellow=stripe(curb-8.085,.059,aa);
  if(twoWay>.5 && edge<.49){
@@ -503,10 +569,8 @@ function roadShader(R) {
  }
  if(x>9.){
   lines=max(lines,stripe(curb-7.45,.077,aa));
-  if(fuel){
-   lines=max(lines,stripe(x-9.05-5.*fork,.075,aa)*smoothstep(4.,5.,extension));
-   if(plaza<46.)lines=max(lines,stripe(abs(x-19.6)-1.68,.09,aa));
-  }else lines=max(lines,stripe(x-11.28,.064,aa)*(1.-smoothstep(.9,1.15,dash))*smoothstep(4.2,5.7,extension));
+  lines=max(lines,stripe(x-9.05-5.*fork,.075,aa)*smoothstep(4.,5.,extension));
+  if(fuel && plaza<46.)lines=max(lines,stripe(abs(x-19.6)-1.68,.09,aa));
  }
  float textureWear=mix(1.,.66+.34*smoothstep(.12,.48,grit.r),1.-smoothstep(19.,48.,dist));
  float marker=stripe(curb-7.775,.049,aa)*stripe(wrap(along+1.39,5.),.112,da);
@@ -515,34 +579,41 @@ function roadShader(R) {
  float join=stripe(abs(wrap(x+crack*.052,3.7))-1.815,.014,aa);
  vec3 road=vec3(.062,.075,.088)*asphalt*(1.-.44*puddles)*(1.-.1*join);
  if(fuel && plaza<46. && abs(abs(x-19.6)-3.42)<1.68)road=mix(road,vec3(.03,.33,.235),.62);
- road=mix(road,vec3(.718,.753,.802),lines*textureWear);
- road=mix(road,vec3(.845,.39,.051),yellow*textureWear);
+ float enamel=textureWear*(.67+.33*smoothstep(.18,.39,large.r))*(1.-.33*wear.r);
+ road=mix(road,vec3(.761,.789,.822),lines*enamel);
+ road=mix(road,vec3(.966,.477,.044),yellow*enamel);
  road=mix(road,vec3(.038,.038,.041),bridge*.795);
  float t=passage;
  vec3 tint=mix(lamps(along),vec3(1.,.391,.132),t);
  float lampSpacing=mix(36.,12.,t);
  float lampHeight=mix(8.16,5.61,t);
  float farLight=wrap(along-21.,lampSpacing);
- float nearLight=soft(farLight/lampSpacing*4.25)*(.48+.51*soft((edge-5.3)/3.54));
+ float footprint=soft(farLight/mix(8.82,4.32,t));
+ float nearLight=footprint*(.42+.72*soft((edge-5.59)/3.25));
+ float night=1.-(day*.956+dusk*.55)*(1.-t);
  vec3 base=mix(vec3(.205,.264,.36)+lightning*.5,vec3(.37,.207,.111),t);
- base+=tint*(.366+nearLight*1.24);
+ base+=tint*.214;
  base=mix(base,vec3(1.184,.831,.548),dusk*(1.-t));
  base=mix(base,vec3(2.81,2.75,2.49),day*(1.-t));
  base+=twilight*vec3(.163,.202,.417)*(1.-t);
- if(x>8. && plaza<58.)base+=vec3(1.46,1.73,1.88)*soft((x-(fuel ? 19.6 : 14.))*.239)*soft(plaza*.021);
+ base+=tint*nearLight*night*1.93;
+ if(x>8. && plaza<58.)base+=vec3(1.46,1.73,1.88)*soft((x-(fuel ? 19.6 : 26.))*(fuel ? .239 : .066))*soft(plaza*.021);
  float radial=length(wp-player);
  float hit=headlight(wp);
  vec3 wash=mix(vec3(.845,.924,1.),vec3(.714,.852,1.),beam);
  vec3 col=road*(base+hit*3.12*wash);
+ float beads=max(lines,yellow)*enamel;
+ col+=beads*hit*wash*road*(.81+1.22*grit.r);
+ col+=tint*nearLight*night*(.008+.021*worn)*(.26+large.r+grit.r);
  col+=day*(1.-t)*vec3(.961,.846,.628)*pow(max(0.,dot(v,normalize(vec3(.153,.359,1.)))),107.)*(.31+grit.r);
  col+=marker*vec3(2.3,1.06,.279)*(.17+hit);
  float fres=pow(1.-max(.0,v.y),4.);
  if(wetness>.018){
-   vec2 slope=(texture2D(slopes,g0).rg-.5)*.95+(texture2D(slopes,g1).rg-.5)*.367;
+   vec2 slope=((texture2D(slopes,g0).rg-.5)*1.15+(texture2D(slopes,g1).rg-.5)*.51)*(1.-.58*puddles);
    float rr=rough*.73;
    vec3 reflected=mirrorAt(wp,slope,rr);
    vec3 hazeSpec=min(reflected,vec3(2.73))*(.087+.43*fres)*(.49+.55*puddles)*(.4+.95*large.r);
-   col+=hazeSpec*wetness;
+   col+=hazeSpec*wetness*(1.-.42*beads-.28*wear.r);
    // Analytical GGX lobe around the line of street lamps, with anisotropic wet streaks.
    float eyeH=max(.37,eye.z);
    float q=eyeH/(lampHeight+eyeH);
@@ -552,9 +623,10 @@ function roadShader(R) {
    float ds=wrap(eye.y+(along-eye.y)/q-21.+slope.y*7.1,lampSpacing);
    float blur=rough*.896+.006*dist;
    float hotspot=1./sq(1.+sq(dx/(.107+blur)));
-   float trail=soft(dx/(.693+blur))*.106;
+   float trail=soft(dx/(.693+blur))*.167;
    vec3 lamp=mix(lamps(eye.y+(along-eye.y)/q),vec3(1.,.375,.079),t);
-   col+=wetness*lamp*(hotspot+trail)*(.29+puddles*.6)*(1.-.86*dusk)*(soft(ds/(4.741+blur*19.))+.077)*(.41+grit.g)*mix(.924,.338,t);
+   float sparkle=max(.06,1.+(large.r-.44)*1.5+(grit.g-.44)*1.1);
+   col+=wetness*lamp*(hotspot+trail)*(.37+puddles*.87)*night*(soft(ds/(4.741+blur*19.))+.09)*sparkle*mix(1.13,.435,t);
    col*=1.-.24*smoothstep(.71,.992,water.b);
  }
  float sh=1.;
@@ -586,6 +658,7 @@ function roadShader(R) {
  }`,
     {
       ...wetParams(),
+      wearMap: roadWear(),
       carsNear: range(10, () => new T.Vector4(0, -9999, 0, 0)),
       carLight: range(10, () => new T.Vector4()),
       carSize: new T.Vector4(),
@@ -620,13 +693,17 @@ function architectureShader(R) {
  }else if(style>4.5){
    vec4 tex=texture2D(panes,tx);
    col=tex.rgb*(.68+shapeCol*1.282)+shapeCol*.022;
-   col*=.818+.182*H;col+=vec3(.071,.043,.032)*dusk+vec3(.26,.37,.46)*day;
+   vec3 view=normalize(cameraPosition-wp);
+   float glass=pow(1.-abs(dot(normalize(nrm),view)),3.);
+   float skyBand=smoothstep(-5.,54.,wp.y);
+   col*=.79+.21*H;col+=vec3(.071,.043,.032)*dusk+vec3(.26,.37,.46)*day;
+   col+=fog*(.06+glass*.34)*(.63+skyBand)+tex.rgb*tex.rgb*.57*(1.-day);
  }else if(style>2.5){
    col*=1.-dusk*.518;
  }else{
    float reach=headlight(wp);
    float line=wrap(-wp.z-21.,mix(36.,12.,t));
-   float energy=soft(line/mix(10.,4.781,t))*.75+.112;
+   float energy=soft(line/mix(8.62,4.781,t))*1.03+.112;
    vec3 lamp=mix(lamps(-wp.z),vec3(1.,.402,.123),t);
    vec3 lights=lamp*energy+mix(vec3(.251,.336,.48),vec3(.283,.117,.054),t);
    lights+=(vec3(1.6,1.59,1.42)*day+vec3(.18,.16,.38)*twilight)*(1.-t);
@@ -634,7 +711,19 @@ function architectureShader(R) {
    vec3 v=normalize(cameraPosition-wp);
    vec3 n=normalize(nrm)*(gl_FrontFacing?1.:-1.);
    col*=lights*(.64+.33*H+.25*abs(H));
-   if(style>.5&&style<1.5)col*=texture2D(concrete,tx).rgb*3.95+vec3(.108);
+   float grazing=1.-clamp(dot(n,v),0.,1.);
+   if(style>.5&&style<1.5){
+     vec3 cement=texture2D(concrete,tx).rgb;
+     float runoff=texture2D(concrete,vec2(wp.z*.54,wp.y*.114)).g;
+     col*=(cement*4.47+.087)*(.75+runoff*2.1);
+     col+=lamp*energy*wetness*sq(grazing)*(.032+.31*runoff);
+   }else if(style<.5){
+     float brushing=texture2D(concrete,vec2(wp.z*.051,wp.y*2.71+wp.x*.13)).g;
+     vec3 skyTint=mix(vec3(.158,.224,.344),fog,day+dusk);
+     float sheen=.064+.19*sq(grazing)+.122*wetness;
+     col*=.81+1.72*brushing;
+     col+=sheen*(skyTint*(.38+max(0.,n.y))+lamp*sq(energy)*(.23+brushing)*(.36+wetness));
+   }
    if(style>1.5){vec2 seam=smoothstep(vec2(.0),vec2(.038),abs(fract(tx*vec2(4.2,5.))-vec2(.5)));col*=(.76+.24*seam.x*seam.y)*(.73+.36*texture2D(concrete,tx*.31).r);}
    col+=max(.0,n.y)*vec3(.082,.097,.143)*wetness;
    col+=lights*pow(1.-clamp(dot(n,v),0.,1.),6.)*.035*wetness;
@@ -859,15 +948,15 @@ function servicePlaza(set, root, r, s, litAt) {
     white = [3.8, 5.2, 6.6],
     red = [4.2, 0.14, 0.016];
   const edge = rightEdge(s);
-  r.ribbon(s - 80, s + 80, edge, -0.05, 33, -0.05, 0x3e4449, 1, 40);
+  r.ribbon(s - 80, s + 80, edge, -0.05, edge + 8, -0.05, 0x3e4449, 1, 40);
   r.ribbon(s - 80, s + 80, edge, -0.064, edge, 0.19, 0xd6b269, 9, 40);
   r.ribbon(s - 80, s + 80, edge, 0.19, edge + 0.24, 0.19, 0xbbbab1, 9, 40);
   for (let z = s - 78; z < s + 80; z += 4) r.rect(edge + 0.158, 0.186, z, 0.258, 0.035, 1.98, 0x252628, 9);
   for (let z = s - 66; z < s + 80; z += 33) {
-    r.rect(25, 3.96, z, 0.17, 8.1, 0.17, 0x646873);
-    r.rect(22, 8, z, 6.16, 0.17, 0.24, 0x666871);
-    r.rect(19.7, 7.89, z, 1.9, 0.14, 0.55, white, 3);
-    litAt(19.7, 7.82, z, 3.6, 0xc0ddff);
+    r.rect(edge + 0.13, 3.96, z, 0.17, 8.1, 0.17, 0x646873);
+    r.rect(edge - 2.91, 8, z, 6.16, 0.17, 0.24, 0x666871);
+    r.rect(edge - 5.3, 7.89, z, 1.9, 0.14, 0.55, white, 3);
+    litAt(edge - 5.3, 7.82, z, 3.6, 0xc0ddff);
   }
   if (gas) {
     // Backlit market frontage, mullions and a band of illuminated shelf signs.
@@ -883,10 +972,14 @@ function servicePlaza(set, root, r, s, litAt) {
       r.rect(19.6, 5.06, at, 12, 0.67, 26, 0xd4e1e4);
       r.rect(19.6, 5.19, at, 12.08, 0.22, 26.07, red, 3);
       r.rect(19.6, 4.97, at, 12.07, 0.095, 26.08, warm, 3);
+      for (const end of [-1, 1]) {
+        litAt(13.55, 5.17, at + end * 13, 1.85, 0xff471e);
+        litAt(25.6, 5.17, at + end * 13, 1.85, 0xff471e);
+      }
     }
-    for (const offset of pumpOffsets) {
-      const z = s + offset;
-      r.rect(19.6, 0.125, z, 2.78, 0.32, 5.55, 0x9da7ac);
+    for (const island of pumps) {
+      const z = s + island.z;
+      r.rect(island.x, 0.125, z, island.w, 0.32, island.l, 0x9da7ac);
       r.rect(20.45, 2.47, z, 0.49, 4.65, 1, 0xdee5e9);
       r.rect(19, 0.94, z, 0.81, 1.49, 1.53, 0xb01915);
       r.rect(19, 1.87, z, 0.71, 0.88, 1.44, 0xd2d9df);
@@ -898,15 +991,72 @@ function servicePlaza(set, root, r, s, litAt) {
       for (const x of [16.2, 23]) litAt(x, 4.6, z, 4.5, 0xfff3d6);
     }
   } else {
-    for (let k = -13; k <= 13; k++) {
-      const z = s + k * 4.3;
-      r.rect(21.52, 0.015, z, 6.14, 0.031, 0.109, 0xd2d8ce);
-      if ([-11, -10, -5, -1, 0, 1, 6, 9].includes(k))
-        parkedCoupe(r, z + 2.15, [0x37649e, 0x9fa8b0, 0xb13927, 0xe6e2cf, 0x867141][mod(k, 5)], k % 2);
+    // Keep the through aisle and both cross aisles clear of posts and furniture.
+    r.ribbon(s - 80, s + 80, edge, 0.17, edge, 0.89, 0x79899b, 1, 40);
+    for (let z = s - 80; z <= s + 80; z += 8) r.rect(edge, 0.91, z, 0.12, 0.045, 0.44, white, 3);
+    for (const bay of bays) {
+      const x = bay.x - bay.depth / 2, z = s + bay.z - bay.pitch / 2;
+      const color = bay.truck ? 0xffb431 : 0xe6eff4;
+      // Use surface-following strips rather than flat decals on banked road tiles.
+      r.ribbon(z, z + 0.13, x, 0.026, x + bay.depth, 0.026, color, 9);
+      r.ribbon(z, z + bay.pitch, x + bay.depth - 0.15, 0.026, x + bay.depth, 0.026, color, 9, 2);
+      r.ribbon(z, z + bay.pitch, x, 0.026, x + 0.31, 0.026, bay.truck ? 0xffac17 : 0x3bafff, 9, 2);
+      if (bay.z > (bay.truck ? -15 : 58)) {
+        const end = z + bay.pitch;
+        r.ribbon(end, end + 0.13, x, 0.026, x + bay.depth, 0.026, color, 9);
+      }
+    }
+    const paints = [0x37649e, 0xb8c5d1, 0xbb2920, 0xe6e2cf, 0x887141];
+    parked.forEach((v, i) => {
+      const paint = paints[i % paints.length];
+      if (v.truck) parkedSemi(r, v, s + v.z, paint);
+      else parkedCoupe(r, v.x, s + v.z, paint, i % 2);
+    });
+    for (const [i, z] of [s - 62, s + 5].entries()) {
+      // Signs cantilever over the entry aisle from the concrete divider.
+      r.rect(13.22, 3.62, z, 0.2, 7.24, 0.2, 0x697b83);
+      r.rect(17.38, 7.17, z, 8.48, 0.16, 0.18, 0x8397a5);
+      r.rect(18.42, 7.29, z, 6.31, 0.08, 0.25, white, 3);
+      makeBoard(root, z - 0.14, 18.42, 6.29, 6.24, 1.8, set.bayLabels[i]);
+      litAt(18.42, 7.34, z, 2.34, 0xc2e3ff);
     }
   }
 }
-function parkedCoupe(r, z, col, wing) {
+function parkedSemi(r, vehicle, z, paint) {
+  const x = vehicle.x, dark = 0x11171e, steel = 0x98a4b1;
+  const box = (dx, h, dz, w, height, depth, color, mode = 0) =>
+    r.rect(x + dx, h, z + dz, w, height, depth, color, mode);
+  // Cab, aerodynamic roof cap, glazing, mirrors, grille and running lights.
+  box(0, 0.068, 0, vehicle.w, 0.055, vehicle.l, 0x080b11);
+  box(-4.88, 0.86, 0, 7.54, 0.56, 2.27, dark);
+  box(-6.87, 1.65, 0, 3.5, 2.2, 2.48, paint);
+  box(-6.68, 3.12, 0, 3.04, 1.05, 2.46, paint);
+  box(-8.63, 2.29, 0, 0.05, 0.99, 2.22, 0x17293e, 9);
+  box(-8.64, 1.21, 0, 0.09, 0.89, 1.56, dark);
+  for (let j = 0; j < 5; j++) box(-8.695, 0.88 + j * 0.17, 0, 0.025, 0.039, 1.47, steel);
+  box(1.9, 2.57, 0, 13.56, 2.73, vehicle.l, 0xcad0d5);
+  box(1.9, 1.06, 0, 13.55, 0.31, 2.41, 0x354250);
+  for (const side of [-1, 1]) {
+    box(-7.64, 2.32, side * 1.25, 1.32, 1.04, 0.04, 0x13202a, 9);
+    box(-8.45, 2.36, side * 1.36, 0.27, 0.48, 0.17, dark);
+    box(-8.68, 0.88, side * 0.993, 0.054, 0.155, 0.39, [1.9, 2.4, 3.2], 3);
+    box(1.9, 2.82, side * 1.297, 13.54, 0.37, 0.02, paint);
+    for (let j = 0; j <= 12; j++) {
+      box(-4.8 + j * 1.12, 2.54, side * 1.314, 0.046, 2.71, 0.055, steel);
+      if (j % 3 === 0) box(-4.8 + j * 1.12, 1.15, side * 1.31, 0.15, 0.066, 0.048, [3.7, 1.23, 0.14], 3);
+    }
+    for (const axle of [-7.48, -3.96, -2.71, 5.31, 6.54, 7.77]) {
+      const rim = (k, radius, offset) => r.point(x + axle + radius * cos(k * TAU / 12),
+        0.51 + radius * sin(k * TAU / 12), z + side * offset);
+      for (let j = 0; j < 12; j++) {
+        r.quad(rim(j, .51, .89), rim(j + 1, .51, .89), rim(j + 1, .51, 1.27), rim(j, .51, 1.27), dark);
+        r.quad(rim(j, .51, 1.27), rim(j + 1, .51, 1.27), rim(j + 1, .305, 1.27), rim(j, .305, 1.27), dark);
+        r.quad(rim(j, .305, 1.27), rim(j + 1, .305, 1.27), rim(j + 1, 0, 1.27), rim(j, 0, 1.27), steel, 9);
+      }
+    }
+  }
+}
+function parkedCoupe(r, center, z, col, wing) {
   // Widebody cross sections face the parking aisle, with smoked glass and polished rims.
   const dark = 0x172130;
   const shell = [
@@ -918,7 +1068,7 @@ function parkedCoupe(r, z, col, wing) {
     [1.68, 0.803, 0.929],
     [2.21, 0.78, 0.96],
   ];
-  const point = (x, y, d) => r.point(21.34 + x, y, z + d);
+  const point = (x, y, d) => r.point(center + x, y, z + d);
   for (let i = 1; i < shell.length; i++) {
     const [a, h, w] = shell[i - 1],
       [b, t, l] = shell[i];
@@ -931,11 +1081,11 @@ function parkedCoupe(r, z, col, wing) {
       r.quad(point(a, minH, side), point(b, minT, side), point(b, 0.139, side), point(a, 0.139, side), col, 9);
     }
   }
-  r.rect(19.12, 0.36, z, 0.2, 0.46, 1.83, col);
-  r.rect(19, 0.29, z, 0.08, 0.23, 1.26, dark);
-  r.rect(21.4, 0.057, z, 4.13, 0.066, 1.74, 0x0b0c0d);
+  r.rect(center - 2.22, 0.36, z, 0.2, 0.46, 1.83, col);
+  r.rect(center - 2.34, 0.29, z, 0.08, 0.23, 1.26, dark);
+  r.rect(center + 0.06, 0.057, z, 4.13, 0.066, 1.74, 0x0b0c0d);
   for (const side of [-1, 1]) {
-    r.rect(19.012, 0.518, z + side * 0.675, 0.055, 0.063, 0.434, [1.84, 2.66, 3.44], 3);
+    r.rect(center - 2.328, 0.518, z + side * 0.675, 0.055, 0.063, 0.434, [1.84, 2.66, 3.44], 3);
     for (const x of [-1.34, 1.43]) {
       for (let j = 0; j < 12; j++) {
         const rim = (k, radius, d) =>
@@ -964,9 +1114,9 @@ function parkedCoupe(r, z, col, wing) {
         );
       }
     }
-    if (wing) r.rect(23.21, 0.952, z + 0.61 * side, 0.15, 0.35, 0.06, dark);
+    if (wing) r.rect(center + 1.87, 0.952, z + 0.61 * side, 0.15, 0.35, 0.06, dark);
   }
-  if (wing) r.rect(23.24, 1.135, z, 0.331, 0.073, 2.08, dark);
+  if (wing) r.rect(center + 1.9, 1.135, z, 0.331, 0.073, 2.08, dark);
 }
 function services(set, root, r, s0, litAt) {
   for (let center = 1872; center < period; center += 2160) {
@@ -1030,10 +1180,10 @@ function pineTexture() {
 }
 function roadsideForest(r, s0, random) {
   for (let side of [-1, 1]) {
-    r.ribbon(s0, s0 + 144, side * 8, -0.5, side * 68, 1, 0x304334, 1, 12);
+    r.ribbon(s0, s0 + 144, side * 8, -0.5, side * 68, side === 1 && abs(pullOff(s0 + 72).offset) < 288 ? -0.23 : 1, 0x304334, 1, 12);
     for (let j = 0; j < 49; j++) {
       const z = s0 + j * 2.91;
-      const edge = side === 1 && abs(pullOff(z).offset) < 120 ? 38 : side === 1 ? rightEdge(z) + 9 : 17;
+      const edge = side === 1 && abs(pullOff(z).offset) < 144 ? max(38, rightEdge(z) + 12) : side === 1 ? rightEdge(z) + 9 : 17;
       const x = side * (edge + random() * 37);
       const height = 10 + random() * 18,
         width = height * (0.19 + random() * 0.128);
@@ -1049,7 +1199,7 @@ function roadsideForest(r, s0, random) {
 function cliffs(r, s0, random, n) {
   const rock = (z, k) => {
     const h = 13 + 7 * sin(z * 0.027) + 3 * cos(z * 0.095);
-    const edge = abs(pullOff(z).offset) < 120 ? 34 : 21;
+    const edge = abs(pullOff(z).offset) < 144 ? max(34, rightEdge(z) + 6) : 21;
     return r.point(edge + [0, 6, 12, 16][k] + sin(z * 0.49), [-6, h * 0.67, h, h * 1.04][k], z);
   };
   r.ribbon(s0, s0 + 144, 8, -0.55, 45, -0.61, 0x756352, 1, 18);
@@ -1059,7 +1209,7 @@ function cliffs(r, s0, random, n) {
       r.quad(rock(z, k), rock(z + 6, k), rock(z + 6, k + 1), rock(z, k + 1), tone, 1);
     }
   for (let z = s0 + 7; z < s0 + 144; z += 19) {
-    const x = abs(pullOff(z).offset) < 120 ? 33 : rightEdge(z) + 6.5,
+    const x = abs(pullOff(z).offset) < 144 ? max(33, rightEdge(z) + 8) : rightEdge(z) + 6.5,
       h = 7 + random() * 8;
     r.stick([x, 0, z], [x - 1.21, h, z], 0.405, 0x7b5c43);
     for (let k = 0; k < 12; k++) {
@@ -1152,6 +1302,21 @@ function gantryTex(index) {
           grad.addColorStop(1, region === 1 ? '#003484' : '#035839');
           p.fillStyle = grad;
           p.fillRect(0, 0, 664, 485);
+          // Two downlights per panel. Bake the falloff behind the lettering.
+          p.save();
+          p.beginPath();
+          p.rect(0, 0, 664, 485);
+          p.clip();
+          p.scale(1, 1.67);
+          for (const cx of [163, 497]) {
+            const wash = p.createRadialGradient(cx, 0, 0, cx, 0, 228);
+            wash.addColorStop(0, '#e0ffff83');
+            wash.addColorStop(0.32, '#b2faff34');
+            wash.addColorStop(1, '#b2faff00');
+            p.fillStyle = wash;
+            p.fillRect(cx - 228, 0, 456, 228);
+          }
+          p.restore();
           p.strokeStyle = '#e5ffe7';
           p.lineWidth = 6;
           p.beginPath();
@@ -1237,7 +1402,7 @@ function makeBoard(root, s, x, y, w, h, material) {
   roadRot(f, m.rotation);
   return m;
 }
-function addGantry(set, root, r, s, i) {
+function addGantry(set, root, r, s, i, litAt) {
   const metal = 0x66707a;
   for (let u of [-1, 1]) {
     let x = u * 8.822;
@@ -1261,7 +1426,8 @@ function addGantry(set, root, r, s, i) {
     const x = -5.454 + 2.182 * k;
     r.rect(x, 8.683, s - 0.391, 0.094, 0.076, 1.412, metal);
     r.rect(x, 8.57, s - 1.002, 0.742, 0.128, 0.287, 0x171e20);
-    r.rect(x, 8.493, s - 0.973, 0.686, 0.039, 0.128, [1.26, 2.48, 2.17], 3);
+    r.rect(x, 8.493, s - 0.973, 0.686, 0.039, 0.128, [2.66, 4.29, 3.87], 3);
+    litAt(x, 8.441, s - 1.077, 1.35, 0xcafff1);
   }
 }
 function bridgeSpan(r, s0, part, white) {
@@ -1433,13 +1599,13 @@ function chunk(set, n) {
         r.rect(side * 6.128, 8.366, z, 1.43, 0.234, 0.47, steel);
         r.rect(side * 6.103, 8.213, z, 1.29, 0.069, 0.41, bright, 3);
         r.rect(side * 5.763, 8.184, z - 0.173, 0.516, 0.113, 0.162, bright, 3);
-        litAt(side * 6.042, 8.097, z - 0.114, 3.42, sodium ? 0xff9e41 : 0x90baff);
+        litAt(side * 6.042, 8.097, z - 0.114, 4.13, sodium ? 0xffaa59 : 0xabcfff);
       }
     }
   }
   if (!inside) {
     if (!opening && [0, 4, 6, 16, 19, 21, 30, 33, 35, 45, 48, 51].includes(n))
-      addGantry(set, root, r, s0 + (n === 0 ? 49 : 70), n);
+      addGantry(set, root, r, s0 + (n === 0 ? 49 : 70), n, litAt);
     if (n % 2 === 0 && (!opening || prefs.map !== 2))
       makeBoard(root, s0 + 98, -8.15, 2.096, 1.095, 2.183, set.signs[(n / 2) % 3]);
     if (prefs.map === 1) roadsideForest(r, s0, gen);
@@ -1579,11 +1745,28 @@ function makeRoute() {
     cache: new Map(),
     nearest: [],
     active: [],
-    bulbs: billboards(root, 186),
+    bulbs: billboards(root, 256),
     surfaces: [],
     lightning: 0,
     lightningAt: 6.53,
   };
+  set.bayLabels = ['TRUCKS', 'CARS'].map((label, i) => signMaterial(cached('bay-' + label, () =>
+    makeTex(768, 224, (p) => {
+      p.fillStyle = i ? '#095399' : '#ffb528';
+      p.fillRect(0, 0, 768, 224);
+      p.strokeStyle = p.fillStyle = i ? '#ffffff' : '#162535';
+      p.lineWidth = 7;
+      p.strokeRect(12, 12, 744, 200);
+      p.font = '900 97px Barlow, sans-serif';
+      p.textAlign = 'center';
+      p.fillText(label, 352, 146);
+      p.beginPath();
+      p.moveTo(610, 112); p.lineTo(699, 112);
+      p.moveTo(659, 72); p.lineTo(699, 112); p.lineTo(659, 152);
+      p.lineWidth = 16;
+      p.stroke();
+    }),
+  )));
   for (let key of ['gas', 'parking']) {
     set[key] = [false, true].map((advance) => signMaterial(serviceSign(key, advance)));
   }
@@ -1632,11 +1815,16 @@ function updateRoute(dt, reverse = false) {
         q = z + piece.root.position.z,
         depth = -(q + s) * look;
       if (depth < -13 || depth > 361) continue;
-      const opacity = 0.35 * (1 - 0.64 * dusk) * (1 - 0.88 * day) * (1 + 0.72 * mist),
+      const opacity = 0.49 * (1 - 0.64 * dusk) * (1 - 0.88 * day) * (1 + 0.48 * mist),
         col = C(a.color),
-        size = a.scale * (1 + abs(depth) * 0.0056);
+        size = a.scale * (1 + abs(depth) * 0.0048) * (1 + 0.44 * mist);
       b.bulbs.add(x, y, q, col, opacity, size, size * 0.944);
-      if (tier !== 2) b.bulbs.add(x, y, q, col, opacity * 1.59, size * 0.88, size * 0.155);
+      if (tier !== 2) {
+        b.bulbs.add(x, y, q, col, opacity * 1.57, size * 1.16, size * 0.104);
+        if (depth < 115 && a.scale > 3) {
+          b.bulbs.add(x, y - 1.16, q, col, opacity * (0.097 + 0.16 * mist + 0.063 * storm), size, size * 1.91);
+        }
+      }
     }
   }
   b.bulbs.send();
@@ -1757,7 +1945,6 @@ function updateRoute(dt, reverse = false) {
   film.uniforms.motion.value = ease(49.96, 97, car.u);
   film.uniforms.clock.value = raceTime;
   film.uniforms.cockpit.value = visibleView === 2 ? 1 : 0;
-  renderer.toneMappingExposure = 1.08 - 0.184 * dusk + 0.045 * underground;
 }
 
 export {

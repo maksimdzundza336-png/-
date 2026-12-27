@@ -929,7 +929,7 @@ export function carbon() {
     ),
   );
 }
-function paintMaterial(color) {
+export function paintMaterial(color) {
   const mat = new T.MeshPhysicalMaterial({
     color,
     metalness: 0.75,
@@ -956,13 +956,19 @@ function paintMaterial(color) {
    vec3 coord=localPaint*142.;
    float footprint=max(length(dFdx(coord)),length(dFdy(coord)));
    float clarity=1.-smoothstep(.3,1.4,footprint);
-   float speck=flake(floor(coord*2.25))-.5;
+   // Fade each grain scale before it can shimmer under motion.
+   float grain=1.-smoothstep(.16,.68,footprint);
+   float speck=(flake(floor(coord*1.6))-.5)*grain;
    vec3 id=floor(coord);vec3 cell=fract(coord)-.5;
    float rnd=flake(id);
    float drop=(1.-smoothstep(.075,.28,length(cell)))*step(.63,rnd)*dampCoat;
-   clearcoatNormal=normalize(clearcoatNormal+clarity*(cell*drop*1.5+speck*.018));
-   normal=normalize(normal+vec3(speck*.018,-speck*.023,0.)*clarity);
-   diffuseColor.rgb*=1.+clarity*(speck*.135-drop*.32);`,
+   float sparkle=(rnd-.5)*clarity+speck;
+   float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
+   clearcoatNormal=normalize(clearcoatNormal+cell*drop*1.5*clarity);
+   normal=normalize(normal+vec3(sparkle*.054,-speck*.071,0.));
+   roughnessFactor=clamp(roughnessFactor-.092*sparkle,.08,1.);
+   diffuseColor.rgb*=1.+sparkle*.22-clarity*drop*.32;
+   diffuseColor.rgb+=vec3(.021,.029,.042)*grazing*grazing*metalnessFactor;`,
       );
   };
   return mat;
@@ -987,19 +993,19 @@ function carMaterials(c) {
     caliper: plastic(0xcc1615, 0.32, 0.4),
     seat: std(0x161a1f, 0.82, 0.04),
     glass: new T.MeshPhysicalMaterial({
-      color: 0x081019,
-      roughness: 0.103,
-      metalness: 0.31,
-      clearcoat: 0.62,
-      clearcoatRoughness: 0.065,
-      envMapIntensity: 0.63,
+      color: 0x0c1b27,
+      roughness: 0.078,
+      metalness: 0.26,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 0.94,
       transparent: true,
       opacity: 0.77,
       side: T.FrontSide,
       depthWrite: false,
     }),
-    redGlass: plastic(0x5c0010, 0.19, 0.38, 1.2),
-    blackGlass: plastic(0x0d141d, 0.11, 0.45, 0.93),
+    redGlass: plastic(0x73000c, 0.105, 0.36, 1.38),
+    blackGlass: plastic(0x091420, 0.085, 0.42, 1.25),
     tail: lit(0xff1020, 3.5),
     brake: lit(0x5b0105, 0.8),
     drl: lit(yellowLights(c) ? 0xffc92c : 0xddf3ff, yellowLights(c) ? 3.65 : 3.25),
@@ -1143,9 +1149,11 @@ function layout(c) {
         (rs ? 0.116 : midEngine ? 0.076 : !sedan ? 0.043 : 0.027) *
         ease(-l, -l + 0.17, z) *
         ease(1, 0.935, a) +
-      mask * (bell((a - (0.42 - 0.065 * (-z - 1))) / 0.058) * 0.014 + 0.01 * ease(0.27, 0.16, a));
+      mask * (bell((a - (0.42 - 0.065 * (-z - 1))) / 0.061) * 0.019 + 0.014 * ease(0.29, 0.14, a));
+    // A shallow channel separates the bonnet crease from each wheel arch.
+    y -= mask * (sedan ? 0.011 : 0.019) * bell((a - 0.566 - 0.078 * (z + 1.5)) / 0.102);
     y +=
-      (midEngine ? 0.055 : 0.027) *
+      (midEngine ? 0.067 : 0.039) *
       bell((a - 0.825) / 0.13) *
       bell((z - back) / 0.59) *
       ease(l, l - 0.18, z) *
@@ -1535,9 +1543,11 @@ function greenhouse(p, m, G) {
   const roof = (x, v) => {
     const a = screen(false, x, 1),
       b = screen(true, x, 1);
+    const contour = bell((abs(x) - 0.51) / 0.32) * (sedan ? 0.005 : 0.014)
+      - 0.008 * bell((abs(x) - 0.87) / 0.075);
     return [
       lerp(a[0], b[0], v) + 0.017 * sin(v * PI) * x,
-      lerp(a[1], b[1], v) + 0.053 * sin(v * PI),
+      lerp(a[1], b[1], v) + (0.053 + contour) * sin(v * PI),
       lerp(a[2], b[2], v),
     ];
   };
@@ -1633,7 +1643,10 @@ function greenhouse(p, m, G) {
     beam(mirror, m.piano, [0, -0.036, 0.011], [s * 0.143, 0.022, -0.025], 0.049, 0.061);
     oval(mirror, m.piano, s * 0.19, 0.053, 0, 0.129, 0.071, 0.092, 22);
     oval(mirror, i === 3 ? m.paint : m.cf, s * 0.195, 0.072, -0.009, 0.129, 0.057, 0.091, 22);
-    oval(mirror, m.steel, s * 0.19, 0.058, 0.068, 0.098, 0.044, 0.018);
+    const mirrorFace = group(mirror, s * 0.19, 0.058, 0.086);
+    mirrorFace.rotation.y = -s * 0.16;
+    oval(mirrorFace, m.piano, 0, 0, -0.007, 0.113, 0.055, 0.022);
+    oval(mirrorFace, m.chrome, 0, 0, 0.011, 0.1, 0.046, 0.009);
     pipe(
       mirror,
       m.blinker[s === -1 ? 0 : 1],
@@ -1751,13 +1764,18 @@ function buildEnds(root, m, G) {
         (p) => {
           p.fillStyle = '#030405';
           p.fillRect(0, 0, 256, 256);
-          p.strokeStyle = '#25292f';
-          p.lineWidth = 2.2;
+          p.lineWidth = 2.4;
           for (let a = -2; a < 20; a++)
             for (let b = -2; b < 20; b++) {
+              const y = b * 16;
+              const rim = p.createLinearGradient(0, y - 11, 0, y + 11);
+              rim.addColorStop(0, '#12171d');
+              rim.addColorStop(0.54, '#282d32');
+              rim.addColorStop(1, '#50565b');
+              p.strokeStyle = rim;
               p.beginPath();
               for (let k = 0; k <= 6; k++)
-                p.lineTo(a * 16 + (b % 2) * 8 + 9.1 * sin((k * PI) / 3), b * 16 + 10.6 * cos((k * PI) / 3));
+                p.lineTo(a * 16 + (b % 2) * 8 + 9.24 * sin((k * PI) / 3), y + 10.667 * cos((k * PI) / 3));
               p.stroke();
             }
         },
@@ -1823,6 +1841,17 @@ function buildEnds(root, m, G) {
       });
     }
     function face(mat, coords, d = 0.025, b = 0.004, th = 0.009) {
+      if (mat === grille) {
+        // A rolled intake lip casts the dark reveal around the mesh.
+        const cx = coords.reduce((sum, pt) => sum + pt[0], 0) / coords.length;
+        const cy = coords.reduce((sum, pt) => sum + pt[1], 0) / coords.length;
+        const rim = coords.map(([x, y]) => [x + (x - cx) * 0.04, y + (y - cy) * 0.087]);
+        surface(fascia, m.trim, coords.length, 1, (u, v, j) => {
+          const k = j % coords.length;
+          return at(lerp(coords[k][0], rim[k][0], v), lerp(coords[k][1], rim[k][1], v), d + 0.038 * v);
+        });
+        string(m.piano, rim, d + 0.038, 0.0065, true);
+      }
       const o = panel(fascia, mat, coords, th, b);
       if (d < 0.09) refine(o, 0.159);
       return warp(o, (x, y, t) => at(x, y, d + t));
@@ -1835,6 +1864,15 @@ function buildEnds(root, m, G) {
           b = arr[(j + 1) % arr.length];
         const cnt = max(steps, Math.ceil(hypot(a[0] - b[0], a[1] - b[1]) / 0.044));
         for (let n = 0; n < cnt; n++) ps.push(at(lerp(a[0], b[0], n / cnt), lerp(a[1], b[1], n / cnt), d));
+        if (mat === m.tail && cnt >= 5 && r >= 0.009) {
+          // Individual emitters visible through the continuous light guide.
+          for (let n = 0; n < cnt; n++) {
+            const t = (n + 0.5) / cnt;
+            const pt = at(lerp(a[0], b[0], t), lerp(a[1], b[1], t), d + 2.15 * r);
+            const led = box(fascia, m.brake, ...pt, 0.011, r * 0.54, 0.004);
+            led.rotation.z = Math.atan2(b[1] - a[1], b[0] - a[0]);
+          }
+        }
       }
       if (!closed) ps.push(at(...arr.at(-1), d));
       return pipe(fascia, mat, ps, r, ps.length, closed, 6);
@@ -2040,6 +2078,7 @@ function buildEnds(root, m, G) {
               hoop(pod, m.chrome, 0, 0, -0.025, 0.108, 0.004, 'z', 38);
               hoop(pod, m.drl, 0, 0, -0.032, 0.086, 0.012, 'z', 38);
               cyl(pod, j ? m.beam : m.blackGlass, 0, 0, -0.029, 0.063, 0.023, 'z', 26);
+              hoop(pod, m.chrome, 0, 0, -0.041, 0.061, 0.004, 'z', 28);
               if (j) pods.push(pt);
             }
             const scoop = deck(-1.67, s * 0.29);
@@ -2167,6 +2206,7 @@ function buildEnds(root, m, G) {
               );
           }
           const pt = lamp(i === 9 ? 0.727 : 0.447, i === 10 ? 0.173 : 0.44, 0.034);
+          oval(fascia, m.piano, ...pt, 0.078, 0.025, 0.064, 16);
           oval(fascia, m.chrome, ...pt, 0.063, 0.022, 0.051, 16);
           oval(fascia, m.beam, pt[0], pt[1] + 0.009, pt[2] - 0.016, 0.046, 0.026, 0.031, 16);
           ribbon(m.blinker[s < 0 ? 0 : 1], [
@@ -2534,6 +2574,8 @@ function buildEnds(root, m, G) {
             else
               for (const y of [-1, 1]) beam(hub, m.drl, [-0.085, 0.082 * y, -0.111], [0.085, 0.082 * y, -0.111], 0.011);
             cyl(hub, m.beam, 0, 0, -0.109, 0.059, 0.017, 'z', 26);
+            hoop(hub, m.chrome, 0, 0, -0.115, 0.061, 0.005, 'z', 28);
+            hoop(hub, m.piano, 0, 0, -0.114, 0.047, 0.004, 'z', 28);
             for (let x of [-1, 1])
               for (let y of [-1, 1]) box(hub, m.drl, x * 0.078, y * 0.085, -0.112, 0.046, 0.025, 0.014, 0.006);
             box(hub, m.blinker[s < 0 ? 0 : 1], 0, -0.126, -0.1, 0.088, 0.014, 0.022);
@@ -2608,6 +2650,8 @@ function buildEnds(root, m, G) {
             cyl(lamp, m.steel, 0, 0, 0, 0.057, 0.013, 'z', 26);
             cyl(lamp, m.piano, 0, 0, -0.012, 0.049, 0.018, 'z', 26);
             oval(lamp, m.chrome, 0, 0, -0.021, 0.038, 0.038, 0.017);
+            hoop(lamp, m.chrome, 0, 0, -0.027, 0.045, 0.003, 'z', 24);
+            hoop(lamp, m.blackGlass, 0, 0, -0.036, 0.032, 0.005, 'z', 24);
             oval(lamp, m.beam, 0, 0.006, -0.035, 0.03, 0.021, 0.011);
             if (!sport && i !== 3 && !nismo) {
               const yy = 0.604 + k * 0.004;
@@ -2777,6 +2821,7 @@ function buildEnds(root, m, G) {
       ]);
       face(m.cf, coords, 0.092, 0.009, 0.04);
       for (let k = -3; k <= 3; k++) {
+        if (c.id === 11 && abs(k) === 1) continue;
         const x = 0.123 * k;
         const fin = panel(
           fascia,
@@ -2793,6 +2838,7 @@ function buildEnds(root, m, G) {
         );
         fin.rotation.y = -PI / 2;
         fin.position.set(x, 0, z - 0.094);
+        beam(fascia, m.trim, [x, 0.118, z + 0.076], [x, 0.239, z + 0.155], 0.019, 0.009);
       }
       for (let s of [-1, 1]) {
         const mir = (pts) => pts.map(([x, y]) => [x * s, y]);
@@ -2805,6 +2851,10 @@ function buildEnds(root, m, G) {
           [0.678, 0.385],
         ]);
         face(m.piano, vent, 0.056, 0.006);
+        for (let k = 0; k < 4; k++) {
+          const y = 0.48 + 0.037 * k;
+          string(m.trim, mir([[0.801 + 0.015 * k, y], [0.864, y + 0.011]]), 0.082, 0.005);
+        }
         string(
           m.redGlass,
           mir([
@@ -3249,10 +3299,17 @@ function buildEnds(root, m, G) {
             const size = sport ? 0.145 : i === 3 ? 0.082 : 0.121,
               sy = sport ? 0.073 : 0.052;
             box(fascia, m.steel, ...pt, 2 * size, 2 * sy, 0.176, sy * 0.79, 2);
-            box(fascia, m.void, x, 0.252, pt[2] + 0.072, 2 * size - 0.022, 2 * sy - 0.022, 0.061, 0.032, 2);
+            box(fascia, m.void, x, 0.252, pt[2] + 0.072, 2 * size - 0.022, 2 * sy - 0.022, 0.042, 0.02, 2);
+            box(fascia, m.steel, x, 0.251, pt[2] + 0.09, 0.008, 2 * sy - 0.015, 0.013);
           } else {
-            cyl(fascia, m.steel, ...pt, radial, 0.182, 'z', 26);
-            cyl(fascia, m.void, x, 0.251, pt[2] + 0.085, radial - 0.008, 0.019, 'z', 30);
+            // Open rolled tips, with the soot-darkened bore behind the rim.
+            surface(fascia, m.steel, 28, 1, (u, v) => [
+              x + radial * cos(TAU * u), 0.251 + radial * sin(TAU * u), pt[2] - 0.091 + v * 0.184,
+            ]);
+            surface(fascia, m.trim, 28, 1, (u, v) => [
+              x + (radial - 0.01) * cos(TAU * u), 0.251 + (radial - 0.01) * sin(TAU * u), pt[2] + 0.094 - v * 0.056,
+            ]);
+            cyl(fascia, m.void, x, 0.251, pt[2] + 0.038, radial - 0.008, 0.006, 'z', 30);
             hoop(fascia, m.chrome, x, 0.251, pt[2] + 0.095, radial - 0.007, 0.006, 'z', 32);
           }
           pipes.push([x, 0.251, pt[2] + 0.103]);
@@ -3543,9 +3600,11 @@ function wheelAssembly(c, m) {
   hoop(spin, m.rubber, 0, 0, 0.149, 0.273, 0.004, 'z', 52);
   hoop(spin, m.steel, 0, 0, 0.147, 0.248, 0.003, 'z', 56);
   cyl(spin, m.void, 0, 0, -0.037, 0.25, 0.178, 'z', 48);
-  const rotor = std(0x88898c, 0.37, 0.83, { emissive: 0xff3207, emissiveIntensity: 0 });
+  const rotor = std(0x9da0a2, 0.32, 0.8, { emissive: 0xff3207, emissiveIntensity: 0 });
   cyl(spin, rotor, 0, 0, 0.064, 0.212, 0.031, 'z', 48);
   cyl(spin, m.steel, 0, 0, 0.084, 0.113, 0.023, 'z', 32);
+  hoop(spin, m.trim, 0, 0, 0.082, 0.118, 0.005, 'z', 36);
+  hoop(spin, m.chrome, 0, 0, 0.08, 0.209, 0.002, 'z', 48);
   for (let j = 0; j < 14; j++) {
     const t = (TAU * j) / 14;
     const slot = group(spin);
@@ -3558,6 +3617,10 @@ function wheelAssembly(c, m) {
   box(fixed, m.caliper, 0.168, 0.018, 0.107, 0.058, 0.174, 0.017, 0.008);
   for (let j of [-1, 1]) cyl(fixed, m.caliper, 0.17, j * 0.036, 0.109, 0.024, 0.023, 'z', 12);
   box(fixed, m.chrome, 0.164, -0.001, 0.125, 0.01, 0.072, 0.002);
+  for (const s of [-1, 1]) {
+    cyl(fixed, m.chrome, 0.17, s * 0.068, 0.116, 0.008, 0.006, 'z', 6);
+    box(fixed, m.caliper, 0.181, s * 0.043, 0.119, 0.009, 0.068, 0.009);
+  }
   const n = [5, 6, 7, 9, 5, 8, 7, 5, 8, 5, 5, 10, 7, 6, 5, 6, 9, 5][c.id];
   const twist = [
     0.012, -0.019, 0.009, 0.018, 0.0, 0.023, -0.009, 0.022, 0.023, -0.025, 0.027, 0.018, 0.011, -0.018, -0.028, 0.016,
@@ -3590,7 +3653,7 @@ function wheelAssembly(c, m) {
       warp(sp, (x, y, a) => [
         x,
         y * (double ? k : 0.82) + (double ? k * 0.012 : 0) + (twist * x) / 0.23,
-        0.121 + 0.022 * ease(0.06, 0.218, x) - 0.018 * ease(0.21, 0.248, x) + a,
+        0.116 + 0.032 * ease(0.06, 0.218, x) - 0.022 * ease(0.21, 0.248, x) + y * 0.09 + a,
       ]);
       if (double && ![0, 2, 6, 12, 14, 17].includes(c.id)) {
         const sub = panel(
@@ -3685,7 +3748,7 @@ function reflectedCar(root, fascia, m, G) {
 // A feathered footprint with denser contact at the tyres follows the road frame,
 // independent of sprung body roll and paint reflections.
 function contactShadow(root, c) {
-  const map = cached('contact', () =>
+  const map = cached('contact-' + c.id, () =>
     makeTex(
       192,
       384,
@@ -3695,13 +3758,17 @@ function contactShadow(root, c) {
         ctx.beginPath();
         ctx.roundRect(27, 43, w - 54, h - 86, 29);
         ctx.fill();
-        ctx.filter = 'blur(4px)';
-        ctx.fillStyle = '#000';
-        for (const x of [30, w - 30])
-          for (const y of [107, h - 107]) {
-            ctx.beginPath();
-            ctx.ellipse(x, y, 13, 19, 0, 0, TAU);
-            ctx.fill();
+        ctx.filter = 'none';
+        const track = (c.W / 2 - (c.style === 2 ? 0.157 : 0.146)) / (c.W * 1.36);
+        for (const x of [0.5 - track, 0.5 + track])
+          for (const z of [c.ax - c.wb / 2, c.ax + c.wb / 2]) {
+            const y = h * (0.5 + z / (c.L * 1.24));
+            const contact = ctx.createRadialGradient(x * w, y, 6, x * w, y, 21);
+            contact.addColorStop(0, '#000');
+            contact.addColorStop(0.38, 'rgba(0,0,0,.89)');
+            contact.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = contact;
+            ctx.fillRect(x * w - 21, y - 21, 42, 42);
           }
       },
       false,
