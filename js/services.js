@@ -1,5 +1,5 @@
 // All footprints use road coordinates (metres from the centre of a service area).
-import { pumpOffsets, rightEdge, dividerWidth, paved } from './road.js';
+import { rightEdge, dividerWidth, paved } from './road.js';
 
 export const trafficTypes = [
   { name: 'Sedan', w: 1.79, h: 1.438, l: 4.68, wb: 2.752, wheel: 0.328, max: 41.66 },
@@ -10,9 +10,21 @@ export const trafficTypes = [
   { name: 'Coupe', w: 1.86, h: 1.316, l: 4.47, wb: 2.6, wheel: 0.343, max: 53.55 },
 ];
 
-export const pumps = pumpOffsets.map(z => ({ x: 19.6, z, w: 2.78, l: 5.55 }));
+export const fuelLanes = [16.8, 24, 31.2];
+export function isFuelLane(x, offset) {
+  return Math.abs(offset) <= 9 && fuelLanes.some(lane => Math.abs(x - lane) <= 1.8);
+}
+export const islands = [20.4, 27.6].map(x => ({ x, z: 0, w: 1.9, l: 13 }));
+export const pillars = islands.map(({ x }) => ({ x, z: 0, w: 0.69, l: 0.71 }));
+export const pumps = islands.flatMap(({ x }) => [-4.2, 4.2].map(z => ({ x, z, w: 1.08, l: 1.72 })));
+export const shops = {
+  gas: { x: 46.55, z: 0, w: 5.9, l: 22.6, sections: 4 },
+  parking: { x: 46.55, z: 0, w: 5.9, l: 13, sections: 2 },
+};
 export const bays = [], gasBays = [], parked = [], gasParked = [];
-export const parkingSolids = [], gasSolids = [...pumps];
+// The raised pads contain their own pump bases, bollards and columns.
+// The canopy and fascia have no ground footprint.
+export const parkingSolids = [shops.parking], gasSolids = [...islands, ...pillars, ...pumps, shops.gas];
 
 // All bays are perpendicular to the road. Position the stop at the back,
 // leaving room for the full vehicle footprint even in the empty spaces.
@@ -38,8 +50,7 @@ function row(x, z, count, facing, occupants, gas = false, truck = false) {
 row(31.7, -56, 8, -1, { 0: [4, 7], 3: [4, 5], 5: [4, 4] }, false, true);
 row(22.2, 11, 14, 1, { 1: [5, 4], 4: [2, 7, true], 8: [1, 3], 12: [0, 5] });
 row(38.2, 11, 14, -1, { 0: [1, 7], 3: [0, 0], 6: [5, 6], 10: [3, 2], 13: [2, 1, true] });
-row(21.4, -70, 5, -1, { 0: [5, 5], 2: [1, 7], 4: [0, 4, true] }, true);
-row(21.4, 55, 5, -1, { 1: [2, 1], 3: [5, 6, true] }, true);
+row(38.2, 15.5, 5, -1, { 0: [5, 5], 2: [1, 7], 4: [0, 4, true] }, true);
 
 // The guardrail mesh joins samples four metres apart. Test the actual corners
 // against those same segments so steering along the fork does not narrow it.

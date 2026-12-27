@@ -1,10 +1,52 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { steer, frontAngle } from '../js/steering.js';
 import { contact, damage, deflect, touches } from '../js/collisions.js';
-import { bays, parked, parkingSolids, gasBays, gasParked, gasSolids, rampLimits, serviceContact } from '../js/services.js';
+import {
+  bays, parked, parkingSolids, gasBays, gasParked, gasSolids, islands, pumps, shops, fuelLanes, isFuelLane,
+  rampLimits, serviceContact,
+} from '../js/services.js';
 import { period, paved, pullOff, rightEdge, dividerWidth, routeAt, tunnelAt } from '../js/road.js';
 import { cars } from '../js/cars.js';
 import { config, career, prefs, categories, routes, bank, buyCar, upgrade, cost } from '../js/career.js';
+
+test('caster holds at rest, unwinds gradually with speed and allows smooth countersteering', () => {
+  const c = cars[19], dt = 1 / 120;
+  const p = { wheel: 0, delta: 0, gear: 0, u: 0 };
+  for (let i = 0; i < 30; i++) steer(p, c, 1, dt, 0);
+  const held = p.delta;
+  for (let i = 0; i < 360; i++) steer(p, c, 0, dt, -0.2);
+  assert.equal(p.delta, held);
+  assert.ok(held > 0.3);
+  for (const gear of [0, -1]) {
+    const rolling = { ...p, gear, u: 1 };
+    for (let i = 0; i < 120; i++) steer(rolling, c, 0, dt, -0.2);
+    assert.ok(rolling.delta < held && rolling.delta > held * 0.95);
+  }
+  for (let i = 0; i < 60; i++) {
+    const previous = p.delta;
+    steer(p, c, -1, dt, 0);
+    assert.ok(previous > p.delta && previous - p.delta < 0.015);
+  }
+  assert.ok(p.delta < 0);
+  const unwind = u => {
+    const moving = { ...p, u };
+    for (let i = 0; i < 24; i++) steer(moving, c, 0, dt, 0);
+    assert.ok(moving.delta < 0);
+    return Math.abs(moving.wheel);
+  };
+  assert.ok(unwind(30) < unwind(10) && unwind(10) < unwind(1));
+});
+
+test('inside and outside steering angles share one rear-axle turning centre', () => {
+  for (const { wb, W } of cars) for (const delta of [-0.55, 0.55]) {
+    const halfTrack = W / 2 - 0.146;
+    for (const x of [-halfTrack, halfTrack]) {
+      const angle = frontAngle(delta, wb, x);
+      assert.ok(Math.abs(x + wb / Math.tan(angle) - wb / Math.tan(delta)) < 1e-8);
+    }
+  }
+});
 
 test('a high passing speed does not turn a scrape into a rear-end collision', () => {
   const driver = { u: 75, dx: 2, v: 0, psi: 0, delta: 0.08 };
@@ -45,7 +87,7 @@ for (const [map, route] of routes.entries()) {
       const bay = pullOff(center);
       assert.ok(bay.active);
       assert.equal(bay.type, i % 2 ? 'parking' : 'gas');
-      assert.equal(rightEdge(center), bay.type === 'gas' ? 25 : 42);
+      assert.equal(rightEdge(center), 42);
       assert.equal(dividerWidth(center), 5);
       assert.equal(dividerWidth(center - 144), 0);
       assert.equal(dividerWidth(center + 144), 0);
@@ -53,7 +95,7 @@ for (const [map, route] of routes.entries()) {
       assert.equal(rightEdge(center + 216), paved);
       for (let s = center - 216; s <= center + 216; s++) {
         assert.equal(tunnelAt(s), 0);
-        assert.ok(Math.abs(rightEdge(s + 1) - rightEdge(s)) < (bay.type === 'gas' ? 0.27 : 0.67));
+        assert.ok(Math.abs(rightEdge(s + 1) - rightEdge(s)) < (bay.type === 'gas' ? 0.42 : 0.67));
         if (dividerWidth(s)) assert.ok(rightEdge(s) - paved - dividerWidth(s) >= 4.99);
         assert.equal(rightEdge(s), rightEdge(s + period));
       }
@@ -103,31 +145,71 @@ test('two starters and five independent upgrade categories for each of twenty ve
   }
 });
 
-test('service lanes, cross aisles and open bays remain clear in both travel directions', () => {
-  for (const [spaces, occupied, solids] of [[bays, parked, parkingSolids], [gasBays, gasParked, gasSolids]]) {
-    for (const { x, z } of spaces) {
-      const car = { x, s: z, psi: Math.PI / 2, dx: 0, ds: 0 };
-      serviceContact(car, z, 1, 2.54, solids);
-      assert.equal(car.x !== x || car.s !== z, occupied.some(v => v.x === x && v.z === z));
-    }
+test('each fuel island has two pumps and only the adjacent lanes offer service', () => {
+  assert.equal(islands.length, 2);
+  assert.equal(fuelLanes.length, 3);
+  for (const island of islands) {
+    assert.equal(pumps.filter(p => p.x === island.x).length, 2);
+    assert.ok(!isFuelLane(island.x, 0));
   }
-  for (const psi of [0, Math.PI]) {
-    for (const center of [1872, 4032]) {
-      for (let d = -144; d <= 144; d++) {
-        const { left, right } = rampLimits({ s: center + d, psi }, 1, 2.5, true);
-        const x = paved + dividerWidth(center + d) + 2.35;
-        assert.ok(left < x && x < right);
-      }
-    }
-    for (const x of [16.2, 23]) {
-      for (let z = -46; z <= 46; z++) {
-        const car = { x, s: z, psi };
-        serviceContact(car, z, 1, 2.5, gasSolids);
-        assert.deepEqual([car.x, car.s], [x, z]);
-      }
-    }
+  for (const x of fuelLanes) {
+    assert.ok(isFuelLane(x, 0));
+    assert.ok(!isFuelLane(x, 12));
   }
-  const cross = { x: 19.6, s: 0, psi: Math.PI / 2 };
-  serviceContact(cross, 0, 1, 2.5, gasSolids);
-  assert.deepEqual([cross.x, cross.s], [19.6, 0]);
 });
+
+test('contact starts at the visible edge of each island, shop and parked vehicle', () => {
+  const { W, L } = cars[19];
+  for (const solid of [...islands, ...parked, ...gasParked, ...Object.values(shops)]) {
+    for (const side of [-1, 1]) {
+      const edge = solid.x + side * (solid.w + W) / 2;
+      for (const gap of [0.01, -0.01]) {
+        const car = { x: edge + side * gap, s: solid.z, psi: 0, dx: 0, ds: 0 };
+        serviceContact(car, solid.z, W / 2, L / 2, [solid]);
+        assert.ok(Math.abs(car.x - (edge + side * Math.max(0, gap))) < 1e-8);
+      }
+    }
+  }
+});
+
+for (const { short, W, L } of [cars[18], cars[19]]) {
+  test(short + ' clears the ramps, pump lanes and parking aisles in both directions', () => {
+    for (const psi of [0, Math.PI]) {
+      function clear(center, x, z, solids, heading = psi) {
+        const car = { x, s: center + z, psi: heading };
+        const { left, right } = rampLimits(car, W / 2, L / 2, true);
+        assert.ok(left < x && x < right);
+        serviceContact(car, z, W / 2, L / 2, solids);
+        assert.deepEqual([car.x, car.s], [x, center + z]);
+      }
+      for (let z = -144; z <= 144; z++) {
+        const x = paved + dividerWidth(1872 + z) + 2.35;
+        clear(1872, x, z, gasSolids);
+        clear(4032, x, z, parkingSolids);
+        if (Math.abs(z) <= 40) for (const lane of fuelLanes) clear(1872, lane, z, gasSolids);
+        if (Math.abs(z) <= 72) clear(4032, z < 0 ? 18 : 30.2, z, parkingSolids);
+      }
+      for (let x = 17; x <= 39; x++) {
+        clear(1872, x, -11, gasSolids, psi + Math.PI / 2);
+        clear(1872, x, 11, gasSolids, psi + Math.PI / 2);
+        clear(4032, x, 0, parkingSolids, psi + Math.PI / 2);
+      }
+    }
+  });
+
+  test(short + ' fits empty bays up to the wheel stops and cannot park through other cars', () => {
+    for (const [spaces, occupied, solids] of [[bays, parked, parkingSolids], [gasBays, gasParked, gasSolids]]) {
+      for (const { x, z, stop, facing } of spaces) {
+        const car = { x, s: z, psi: facing * Math.PI / 2, dx: 0, ds: 0 };
+        serviceContact(car, z, W / 2, L / 2, solids);
+        const taken = occupied.some(v => v.x === x && v.z === z);
+        assert.equal(car.x !== x || car.s !== z, taken);
+        if (taken) continue;
+        const limit = stop.x + facing * (L + stop.w) / 2;
+        car.x = limit - facing * 0.03;
+        serviceContact(car, z, W / 2, L / 2, solids);
+        assert.ok(Math.abs(car.x - limit) < 1e-8);
+      }
+    }
+  });
+}

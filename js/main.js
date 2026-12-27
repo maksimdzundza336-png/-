@@ -46,6 +46,7 @@ import {
 import { cars, buildCar, applyFinish } from './cars.js';
 import { prefs, config, tcModes, career, bank } from './career.js';
 import { DT, pullOff, lanes, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
+import { isFuelLane } from './services.js';
 import { toStation, makeSky, makeRoute, updateRoute } from './maps.js';
 import {
   makeFlow,
@@ -57,6 +58,7 @@ import {
   interactions,
 } from './traffic.js';
 import { audioMix } from './audio.js';
+import { frontAngle } from './steering.js';
 import { shiftGear, motionStep } from './physics.js';
 import { updateInterior, makeInterior } from './cockpit.js';
 import {
@@ -571,7 +573,7 @@ function checkBay() {
   const bay = pullOff(car.s);
   if (car.x <= 10.5 || run.lastStop === bay.id) return;
   const gas = bay.type === 'gas';
-  if (!bay.active || (gas && (abs(bay.offset) > 46 || abs(abs(car.x - 19.6) - 3.42) > 1.68))) {
+  if (!bay.active || (gas && !isFuelLane(car.x, bay.offset))) {
     if (bay.offset * car.dir < -50 && run.sign !== bay.id) {
       run.sign = bay.id;
       showBadge((gas ? 'Fuel • repair & bank' : 'Parking • bank cash') + '   /   Below 43 km/h', 3);
@@ -704,7 +706,7 @@ function moveModel() {
   model.root.updateMatrixWorld(true);
   for (let a of model.wheels) {
     a.spin.rotation.z = -p.spin * a.s;
-    a.hub.rotation.y = a.front ? -p.delta : 0;
+    a.hub.rotation.y = a.front ? -frontAngle(p.delta, config().wb, a.hub.position.x) : 0;
     a.hub.position.y = config().r + 0.0015 * ease(6, 31, p.u) * sin((p.s + (a.front ? 2 : 0)) * 3.52);
   }
   model.reverseLights.visible = p.gear < 0;
