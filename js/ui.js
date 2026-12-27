@@ -432,6 +432,8 @@ function openPanel(id, back = false) {
     } else {
       body += categories
         .map(([title, desc], i) => {
+          if (c.electric && i === 0) [title, desc] = ['Motor controller', 'Power and maximum motor speed'];
+          if (c.electric && i === 1) [title, desc] = ['Inverter', 'More torque and peak power'];
           const tier = career.levels[c.id][i],
             price = cost(i);
           return (

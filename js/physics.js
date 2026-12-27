@@ -47,7 +47,7 @@ export function shiftGear(dir, manual = false) {
   }
   const estimate = (car.u * c.gears[n] * c.fd * 60) / (TAU * c.r);
   if (dir < 0 && estimate > c.limit * 0.996) return;
-  const hot = dir > 0 && car.rpm > c.red * 0.85;
+  const hot = !c.van && dir > 0 && car.rpm > c.red * 0.85;
   car.shiftTime = dir > 0 ? (c.id === 11 ? 0.083 : 0.122) : 0.154;
   car.shift = car.shiftTime;
   car.gear = n;
@@ -77,7 +77,7 @@ function powertrain(h, c) {
   const swap = reverse && !prefs.manual;
   const brake = p.toFirst ? 1 : swap ? controls.gas : controls.brake;
   const demand = (swap ? controls.brake : controls.gas) * (1 - brake);
-  const lift = demand < p.throttle - 0.57 && p.throttle > 0.53 && p.overrun <= 0;
+  const lift = !c.electric && !c.van && demand < p.throttle - 0.57 && p.throttle > 0.53 && p.overrun <= 0;
   if (lift) {
     if (c.boost && p.spool > 0.29) audioMix.dump(p.spool);
     if (p.rpm > c.limit * 0.577) {
@@ -97,9 +97,17 @@ function powertrain(h, c) {
       audioMix.pop(0.69);
     }
   }
-  p.throttle = damp(p.throttle, demand, demand ? 12.8 : 20, h);
+  p.throttle = damp(p.throttle, demand, c.electric ? 36 : demand ? 12.8 : 20, h);
   p.brake = damp(p.brake, brake, brake ? [11, 22, 32][prefs.brakePower] : 12, h);
   p.hand = damp(p.hand, controls.ebrake, 15, h);
+  if (c.electric) {
+    // Single reduction gear: constant launch torque, then a power-limited pull.
+    p.rpm = damp(p.rpm, min(c.limit, revs), 23, h);
+    const thrust = min(c.nm * c.fd * 0.96 / c.r, c.hp * 745.7 / max(1, p.u));
+    const drive = reverse ? min(thrust, c.mass * 3.8) * ease(14, 12.5, p.u) : thrust * ease(c.limit, c.red, revs);
+    const regen = (1 - p.throttle) * c.mass * 1.12 * ease(0.1, 4, p.u);
+    return p.shift > 0 ? 0 : drive * p.throttle - regen;
+  }
   const targetRPM = max(c.idle + launch * p.throttle * (c.boost ? 2420 : 3610), mechanical) * (1 + 0.136 * p.driveSlip);
   p.rpm = damp(p.rpm, targetRPM, 23, h);
   if (p.rpm >= c.limit && p.cut <= 0) {
@@ -109,7 +117,7 @@ function powertrain(h, c) {
   p.rpm = clamp(p.rpm, c.idle * 0.89, c.limit);
   if (!reverse && !prefs.manual && p.shift <= 0 && raceTime - p.lastShift > 0.235) {
     let rpmN = p.gear < c.gears.length - 1 ? c.gears[p.gear + 1] * revs : 100000;
-    if (mechanical > lerp(3610, c.red, p.throttle) && rpmN > c.idle * 1.46 && p.throttle > 0.083) shiftGear(1);
+    if (mechanical > lerp(c.van ? 2050 : 3610, c.red, p.throttle) && rpmN > c.idle * 1.46 && p.throttle > 0.083) shiftGear(1);
     else if (
       p.gear > 0 &&
       c.gears[p.gear - 1] * revs < lerp(c.limit * 0.66, c.limit * 0.902, p.throttle) &&

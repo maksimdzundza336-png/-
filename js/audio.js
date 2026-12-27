@@ -44,11 +44,13 @@ export const audioMix = (() => {
     { bank: [0, 1, 4], lo: 144, mid: 555, hi: 2170, grit: 0.87, split: 0.51, air: 1.21 },
     { bank: [0, 2, 3, 5], lo: 116, mid: 475, hi: 1720, grit: 0.67, split: 0.58, air: 0.57 },
   ];
-  const voiceIndex = { V8: 0, I6: 1, 'Flat-6': 2, V6: 4, V10: 6, 'SC V8': 7, 'Italian V8': 8 };
+  const voiceIndex = { V8: 0, I6: 1, 'Flat-6': 2, V6: 4, V10: 6, 'SC V8': 7, 'Italian V8': 8, dCi: 9, EV: 10 };
   tones.push(
     { bank: [0, 2, 4, 6, 8], lo: 195, mid: 973, hi: 3890, grit: 0.51, split: 0.18, air: 0.3 },
     { bank: [0, 1, 4, 6], lo: 86, mid: 350, hi: 1490, grit: 1.26, split: 0.78, air: 1.12 },
     { bank: [0, 2, 4, 6], lo: 174, mid: 810, hi: 3420, grit: 0.58, split: 0.22, air: 0.88 },
+    { bank: [0, 2], lo: 96, mid: 385, hi: 1520, grit: 1.36, split: 0.38, air: 0.54 },
+    { lo: 100, mid: 600, hi: 1200, grit: 0, air: 0 },
   );
   const voices = cars.map((c) => {
     const v =
@@ -128,6 +130,7 @@ export const audioMix = (() => {
       d = voices[i];
     if (lastType === i) return;
     lastType = i;
+    if (cars[i].electric) return;
     fire.setPeriodicWave(pulseWave(d, i, false));
     sub.setPeriodicWave(pulseWave(d, i, true));
   }
@@ -248,7 +251,7 @@ export const audioMix = (() => {
     const shift = p.shift > 0,
       cut = shift || p.cut > 0,
       load = p.throttle * (p.tc ? 0.88 : 1);
-    const factor = prefs.mute ? 0 : (0.163 + 0.083 * n + 0.192 * load) * (cut ? 0.296 : 1);
+    const factor = prefs.mute || c.electric ? 0 : (0.163 + 0.083 * n + 0.192 * load) * (cut ? 0.296 : 1);
     const timbre = n * (0.87 + load * 0.41);
     fade(fire.frequency, f, 0.017);
     fade(sub.frequency, f * (0.9956 + 0.0012 * cos(raceTime * 9.4)), 0.018);
@@ -263,8 +266,13 @@ export const audioMix = (() => {
     fade(roomSend.gain, underground * (inside ? 0.291 : 0.587), 0.112);
     const blower = c.sound === 'SC V8';
     const induction = 1 + 0.16 * c.turbo;
-    fade(whistle.frequency, blower ? 430 + 2550 * n : 555 + 2330 * p.spool + 205 * n, blower ? 0.019 : 0.082);
-    fade(jet.gain, (blower ? 0.052 : 0.0097) * p.spool ** 2 * v.air * induction * (intake ? 1.89 : 1));
+    if (c.electric) {
+      fade(whistle.frequency, 105 + 1250 * n, 0.032);
+      fade(jet.gain, (0.017 + 0.045 * load) * ease(0, 3, p.u));
+    } else {
+      fade(whistle.frequency, blower ? 430 + 2550 * n : 555 + 2330 * p.spool + 205 * n, blower ? 0.019 : 0.082);
+      fade(jet.gain, (blower ? 0.052 : 0.0097) * p.spool ** 2 * v.air * induction * (intake ? 1.89 : 1));
+    }
     fade(turbo.pass.frequency, 1230 + 1820 * p.spool);
     fade(turbo.vol.gain, p.spool * 0.071 * v.air * induction);
     const slide = ease(0.04, 0.197, p.slip) * ease(2, 17, p.u);

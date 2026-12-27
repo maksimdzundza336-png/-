@@ -121,7 +121,7 @@ function drawTach(x, y, scale, slim = false) {
       l = bold ? 109 : 105;
     const dark = i + 1 > steps * 0.91 ? red : n < rpm ? '#fff' : '#c6d4e8a8';
     dialLine(pen, [k * 101, s * 101], [k * l, s * l], dark, bold ? 2.27 : 1);
-    if (bold && !slim) hudText(i / 5, 81 * k, 81 * s, '700 13px Meter', dark);
+    if (bold && !slim && (!c.electric || i % 10 === 0)) hudText(i / 5, 81 * k, 81 * s, '700 13px Meter', dark);
   }
   const needle = tick(rpm);
   pen.save();
@@ -135,10 +135,10 @@ function drawTach(x, y, scale, slim = false) {
   pen.shadowOffsetY = 1;
   hudText(round(p.u * 3.6), -4, -18, 'italic 800 78px Barlow', white);
   hudText('KM/H', -17, 29, '800 12px Inter', edge);
-  hudText(p.gear < 0 ? '' : prefs.manual ? 'M' : 'D', 14, 30, '700 13px Inter', edge);
-  hudText(p.gear < 0 ? 'R' : p.gear + 1, 35, 22, 'italic 800 44px Barlow', shiftColor);
+  hudText(p.gear < 0 || c.electric ? '' : prefs.manual ? 'M' : 'D', 14, 30, '700 13px Inter', edge);
+  hudText(p.gear < 0 ? 'R' : c.electric ? 'D' : p.gear + 1, 35, 22, 'italic 800 44px Barlow', shiftColor);
   pen.shadowBlur = 0;
-  const label = c.boost ? 'BOOST' : 'LOAD';
+  const label = c.electric ? 'POWER' : c.boost ? 'BOOST' : 'LOAD';
   hudText(label, -69, 56, '750 10px Inter', edge, 'left');
   for (let j = 0; j < 16; j++) {
     pen.fillStyle = (c.boost ? p.spool : p.throttle) * 16 > j ? yellow : dim;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contact, damage, deflect, touches } from '../js/collisions.js';
-import { bays, parked, pumps, rampLimits, serviceContact } from '../js/services.js';
+import { bays, parked, parkingSolids, gasBays, gasParked, gasSolids, rampLimits, serviceContact } from '../js/services.js';
 import { period, paved, pullOff, rightEdge, dividerWidth, routeAt, tunnelAt } from '../js/road.js';
 import { cars } from '../js/cars.js';
 import { config, career, prefs, categories, routes, bank, buyCar, upgrade, cost } from '../js/career.js';
@@ -73,8 +73,8 @@ test('banking pays only new whole dollars, including after restoring an older ch
   assert.equal(career.cash, balance + 6);
 });
 
-test('two starters and five independent upgrade categories for each of eighteen vehicles', () => {
-  assert.equal(cars.length, 18);
+test('two starters and five independent upgrade categories for each of twenty vehicles', () => {
+  assert.equal(cars.length, 20);
   assert.equal(career.owned.filter(Boolean).length, 2);
   assert.equal(categories.length, 5);
   prefs.car = 2;
@@ -104,10 +104,12 @@ test('two starters and five independent upgrade categories for each of eighteen 
 });
 
 test('service lanes, cross aisles and open bays remain clear in both travel directions', () => {
-  for (const { x, z } of bays) {
-    const car = { x, s: z, psi: Math.PI / 2, dx: 0, ds: 0 };
-    serviceContact(car, z, 1, 2.5, parked);
-    assert.equal(car.x !== x || car.s !== z, parked.some(v => v.x === x && v.z === z));
+  for (const [spaces, occupied, solids] of [[bays, parked, parkingSolids], [gasBays, gasParked, gasSolids]]) {
+    for (const { x, z } of spaces) {
+      const car = { x, s: z, psi: Math.PI / 2, dx: 0, ds: 0 };
+      serviceContact(car, z, 1, 2.54, solids);
+      assert.equal(car.x !== x || car.s !== z, occupied.some(v => v.x === x && v.z === z));
+    }
   }
   for (const psi of [0, Math.PI]) {
     for (const center of [1872, 4032]) {
@@ -120,12 +122,12 @@ test('service lanes, cross aisles and open bays remain clear in both travel dire
     for (const x of [16.2, 23]) {
       for (let z = -46; z <= 46; z++) {
         const car = { x, s: z, psi };
-        serviceContact(car, z, 1, 2.5, pumps);
+        serviceContact(car, z, 1, 2.5, gasSolids);
         assert.deepEqual([car.x, car.s], [x, z]);
       }
     }
   }
   const cross = { x: 19.6, s: 0, psi: Math.PI / 2 };
-  serviceContact(cross, 0, 1, 2.5, pumps);
+  serviceContact(cross, 0, 1, 2.5, gasSolids);
   assert.deepEqual([cross.x, cross.s], [19.6, 0]);
 });

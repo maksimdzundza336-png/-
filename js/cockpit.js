@@ -288,6 +288,37 @@ function drawNavigation(t, base) {
   textCenter(a, (run.dist / 1000).toFixed(2) + ' KM', 594, 91, 34, 'Meter', '#f1f7fe');
   t.needsUpdate = true;
 }
+// The centre display stays readable when the seat moves across the car.
+function electricDash(root, m) {
+  const dash = group(root), tablet = group(dash, 0, -0.203, -0.705);
+  box(dash, m.leather, 0, -0.37, -0.97, 2.68, 0.432, 0.42, 0.052, 3);
+  box(dash, m.shadow, 0, -0.217, -0.758, 2.68, 0.037, 0.014);
+  box(dash, m.stitch, 0, -0.258, -0.758, 2.68, 0.046, 0.018);
+  box(dash, lit(0x74c7ff, 1.32), 0, -0.233, -0.746, 2.68, 0.002, 0.004);
+  box(tablet, m.steel, 0, 0, 0, 0.405, 0.242, 0.016, 0.008);
+  box(tablet, m.shadow, 0, 0, 0.005, 0.403, 0.24, 0.014, 0.007);
+  const screen = dialTexture(800, 465);
+  sheet(tablet, lit(0xffffff, 1.25, { map: screen }), 0, 0, 0.013, 0.386, 0.224);
+  return { dash, tablet, screen };
+}
+function drawTablet(screen, nav) {
+  const ctx = screen.image.getContext('2d');
+  ctx.fillStyle = '#101721';
+  ctx.fillRect(0, 0, 800, 465);
+  ctx.drawImage(nav.image, 245, 0, 555, 385);
+  textCenter(ctx, 'T E S L A', 122, 47, 24, 'Inter', '#9fb4ca');
+  textCenter(ctx, round(car.u * 3.6), 122, 151, 110, 'Inter', '#f7fbff');
+  textCenter(ctx, 'KM/H', 122, 224, 23, 'Inter', '#b9cada');
+  textCenter(ctx, car.gear < 0 ? 'R' : 'D', 122, 309, 58, 'Inter', '#71c5ff');
+  const regen = car.throttle < 0.02 && car.u > 1;
+  ctx.fillStyle = '#253444';
+  ctx.fillRect(0, 385, 800, 8);
+  ctx.fillStyle = regen ? '#6ee1ba' : '#6fbfff';
+  ctx.fillRect(245, 385, regen ? -225 * ease(1, 20, car.u) : 555 * car.throttle, 8);
+  textCenter(ctx, 'MODEL  3', 122, 429, 24, 'Inter', '#d1deeb');
+  textCenter(ctx, regen ? 'REGEN' : 'DUAL MOTOR', 517, 429, 24, 'Inter', regen ? '#6ee1ba' : '#adc7e4');
+  screen.needsUpdate = true;
+}
 function makeColumn(parent, m) {
   const wheel = group(parent);
   // Anatomical palm grips, flattened bottom, punched suede and locator stripe.
@@ -651,6 +682,16 @@ export function updateInterior(dt) {
   b.root.scale.set(scale, scale, 1);
   b.wheel.rotation.z = -p.delta * (14.45 / config().steer);
   const side = model.seating.scale.x;
+  const electric = !!config().electric;
+  if (electric && !b.ev) b.ev = electricDash(b.root, b.m);
+  b.cabin.visible = !electric;
+  if (b.ev) b.ev.dash.visible = electric;
+  if (electric) {
+    const tablet = b.ev.tablet;
+    tablet.scale.setScalar(clamp(aspect / 1.12, 0.47, 1));
+    tablet.position.x = side * lerp(0.094, 0.282, ease(0.5, 1.44, aspect));
+    tablet.rotation.y = -0.22 * side;
+  }
   b.steering.position.x = -side * lerp(0.026, 0.145, ease(0.52, 1.55, aspect));
   b.steering.position.y = -0.284 + p.heave * 0.48 - p.pitch * 0.046;
   b.steering.rotation.x = -0.18 + p.pitch * 0.32;
@@ -689,10 +730,6 @@ export function updateInterior(dt) {
     -0.677,
   );
   b.mirror.rotation.y = -0.119 * side;
-  if (!b.wasActive || raceTime - b.drawn > 0.024) {
-    drawInstruments(b.dial);
-    b.drawn = raceTime;
-  }
   if (b.region !== prefs.map) {
     b.map.dispose();
     b.map = navTexBase();
@@ -701,6 +738,11 @@ export function updateInterior(dt) {
   if (!b.wasActive || raceTime - b.timer > 0.29) {
     drawNavigation(b.nav, b.map);
     b.timer = raceTime;
+  }
+  if (!b.wasActive || raceTime - b.drawn > (electric ? 0.06 : 0.024)) {
+    if (electric) drawTablet(b.ev.screen, b.nav);
+    else drawInstruments(b.dial);
+    b.drawn = raceTime;
   }
   if (!b.wasActive || frame % [1, 2, 3][prefs.quality] === 0) {
     const a = b.rear,

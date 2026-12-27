@@ -420,13 +420,16 @@ function createMirror() {
 }
 function changeModel() {
   if (model) dropGroup(model.root);
-  model = buildCar(config(), prefs);
+  const c = config();
+  model = buildCar(c, prefs);
   const lamps = (model.reverseLights = new T.Group());
-  const lens = new T.BoxGeometry(0.16, 0.055, 0.036);
+  const lens = c.van ? new T.BoxGeometry(0.095, 0.048, 0.014) : new T.BoxGeometry(0.16, 0.055, 0.036);
   const white = new T.MeshBasicMaterial({ color: 0xf4fbff, toneMapped: false });
   for (const side of [-1, 1]) {
     const lamp = new T.Mesh(lens, white);
-    lamp.position.set(side * config().W * 0.29, config().H * 0.43, model.G.back + 0.01);
+    if (c.van) lamp.position.set(side * 0.847, 0.946, 2.487);
+    else if (c.electric) lamp.position.set(side * 0.599, 0.825, model.G.Z(model.G.l, 0.599, 0.825) + 0.014);
+    else lamp.position.set(side * c.W * 0.29, c.H * 0.43, model.G.back + 0.01);
     lamps.add(lamp);
   }
   lamps.visible = false;
@@ -499,11 +502,11 @@ function resetDynamics() {
     delta: 0,
     spin: 0,
     rpm: 3100,
-    gear: 2,
+    gear: c.electric ? 0 : c.van ? 3 : 2,
     shift: 0,
     shiftTime: 0,
     lastShift: -2,
-    spool: 0.063,
+    spool: c.electric ? 0 : 0.063,
     cut: 0,
     boost: 0,
     overrun: 0,
@@ -755,6 +758,7 @@ function changeView(dt, snap = false) {
   r.roll = damp(r.roll, p.roll, 7, dt);
   r.side = damp(r.side, clamp(-0.078 * sideSpeed, -0.54, 0.54), 6.1, dt);
   const speed = ease(22, 98, p.u),
+    van = config().van,
     hp = config().H,
     ln = config().L * 0.5;
   const shake = prefs.shake * (p.kick * 0.043 + 0.00226 * speed);
@@ -768,22 +772,26 @@ function changeView(dt, snap = false) {
     case 0:
     case 1: {
       const far = v === 1;
-      let distance = far ? 8.472 : 6.028;
+      const distance = (far ? 8.472 : 6.028) + (van ? 0.8 : 0);
       const z = distance + pan * 0.767 + 0.191 * speed - 0.171 * max(0, -p.ax * 0.09);
       pos.set(r.side - z * sin(r.yaw), far ? 3.324 : 1.91 + speed * 0.087, z * cos(r.yaw));
       aim.set(r.side * 0.42 + sin(r.yaw) * 4.632, far ? 0.69 : 1.052 + r.pitch * 1.722, -(far ? 8.425 : 5.457));
+      if (van) {
+        pos.y += 0.86;
+        aim.y += 0.44;
+      }
       fov = (far ? 60.4 : 54.1) + speed * 7.42;
       roll = r.roll * 0.567;
       break;
     }
     case 2:
-      pos.set(-0.405 * model.seating.scale.x + r.side * 0.045, hp - 0.249 + p.heave * 0.67, -0.063);
+      pos.set(-0.405 * model.seating.scale.x + r.side * 0.045, (van ? 1.53 : hp - 0.249) + p.heave * 0.67, van ? -1.12 : -0.063);
       aim.set(-0.28 * model.seating.scale.x, hp - 1.256 + r.pitch * 6.43, -17.84);
       roll = r.roll * 0.748;
       fov = 63.5;
       break;
     case 3:
-      pos.set(0, model.G.top(-1) + 0.237 + p.heave, -1.043);
+      pos.set(0, (van ? 1.35 : model.G.top(-1) + 0.237) + p.heave, van ? -1.91 : -1.043);
       aim.set(0, 0.268 + r.pitch * 9.34, -13.7);
       roll = r.roll;
       fov = 61.69 + speed * 5;

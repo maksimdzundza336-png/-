@@ -1,6 +1,7 @@
 import { config, prefs } from './career.js';
 import { rightEdge, dividerWidth, pullOff, paved, lanes, routeAt, roadVector, roadRot } from './road.js';
-import { pumps, parked, rampLimits, serviceContact } from './services.js';
+import { gasParked, parked, gasSolids, parkingSolids, rampLimits, serviceContact, trafficTypes } from './services.js';
+export { trafficTypes };
 import { contact, damage, deflect, touches } from './collisions.js';
 import { audioMix } from './audio.js';
 import {
@@ -65,19 +66,11 @@ import {
 } from './main.js';
 
 const maxTraffic = 100;
+const fleetCapacity = maxTraffic + Math.max(parked.length, gasParked.length);
 const drawDistance = [492, 377, 223],
   detailDistance = [62, 44, 27];
 const lampHeight = [0.727, 0.846, 0.765, 1.03, 0.845, 0.631];
 const projectorHeight = [0.616, 0.733, 0.644, 0.841, 0.867, 0.543];
-export const trafficTypes = [
-  { name: 'Sedan', w: 1.79, h: 1.438, l: 4.68, wb: 2.752, wheel: 0.328, max: 41.66 },
-  { name: 'SUV', w: 1.94, h: 1.765, l: 4.825, wb: 2.83, wheel: 0.375, max: 36.34 },
-  { name: 'Hatch', w: 1.732, h: 1.486, l: 4.073, wb: 2.54, wheel: 0.31, max: 35.53 },
-  { name: 'Van', w: 1.89, h: 2.404, l: 5.365, wb: 3.27, wheel: 0.356, max: 29.324 },
-  { name: 'Hauler', w: 2.433, h: 3.846, l: 12.559, wb: 6.33, wheel: 0.484, max: 26.64 },
-  { name: 'Coupe', w: 1.86, h: 1.316, l: 4.47, wb: 2.6, wheel: 0.343, max: 53.55 },
-];
-
 /* ── NEARBY ── */
 // A second geometry level for cars close enough to see through their wheels.
 // One instanced draw per body style. Static and rotating parts share a VBO.
@@ -1013,6 +1006,7 @@ function trafficMaterial(R) {
  if(kind>6.5)c=vec3(1.,.328,.019)*mix(.079,5.718,kind<7.5?status.y:status.z);
  if(kind>8.5)c=texture2D(license,tx).rgb*(.38+.31*hit);
  if(kind>9.5)c=vec3(2.29,.718,.167);
+ if(patrol<-.5 && kind>3.5 && kind<10.5 && abs(kind-9.)>.5)c*=.045;
  if(kind>10.5&&kind<12.5){
    vec2 cell=localPt.xy*vec2(21.,32.);
    vec2 lattice=abs(fract(vec2(cell.x+cell.y,cell.x-cell.y))-.5);
@@ -1079,7 +1073,7 @@ function contactShadows(root) {
     },
   );
   const plane = new T.PlaneGeometry(1, 1).rotateX(-PI / 2);
-  const shadows = new T.InstancedMesh(plane, mat, maxTraffic);
+  const shadows = new T.InstancedMesh(plane, mat, fleetCapacity);
   shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
   shadows.frustumCulled = false;
   shadows.count = 0;
@@ -1093,11 +1087,11 @@ export function makeFlow() {
     close = [mt, closePaint(mt)];
   const layers = range(12, (i) => {
     let geo = i < 6 ? trafficGeometry(i, true) : nearbyGeometry(i - 6);
-    const tint = new T.InstancedBufferAttribute(new Float32Array(maxTraffic * 4), 4).setUsage(T.DynamicDrawUsage);
+    const tint = new T.InstancedBufferAttribute(new Float32Array(fleetCapacity * 4), 4).setUsage(T.DynamicDrawUsage);
     const state = tint.clone();
     geo.setAttribute('bodyColor', tint);
     geo.setAttribute('state', state);
-    const mesh = new T.InstancedMesh(geo, mt, maxTraffic);
+    const mesh = new T.InstancedMesh(geo, mt, fleetCapacity);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.frustumCulled = false;
     root.add(mesh);
@@ -1127,6 +1121,29 @@ export function updateFleet(reverseView) {
     blue = C(0x2585ff);
   shadows.count = 0;
   for (let k of layers) k.mesh.count = 0;
+  function place(b, L, i, p, type) {
+    roadVector(p, b.x, 0, dummy.position);
+    roadRot(p, dummy.rotation, b.psi);
+    if (b.dir < 0) dummy.rotateY(PI);
+    dummy.updateMatrix();
+    L.mesh.setMatrixAt(i, dummy.matrix);
+    shadowMatrix.copy(dummy.matrix).scale(shadowScale.set(type.w * 1.63, 1, type.l * 1.28));
+    shadowMatrix.elements[13] += 0.015;
+    shadows.setMatrixAt(shadows.count++, shadowMatrix);
+  }
+  // Share the fleet's detailed models and shadows without adding parked cars to the driving AI.
+  const bay = pullOff(car.s);
+  if (abs(bay.offset) < drawDistance[prefs.quality] + 80) {
+    for (const b of bay.type === 'gas' ? gasParked : parked) {
+      const gap = b.z - bay.offset;
+      if (abs(gap) > drawDistance[prefs.quality]) continue;
+      const L = layers[b.kind + (abs(gap) < detailDistance[prefs.quality] ? 6 : 0)];
+      const i = L.mesh.count++, color = colors[b.paint];
+      place(b, L, i, routeAt(toStation(car.s + gap)), trafficTypes[b.kind]);
+      L.tint.setXYZW(i, color.r, color.g, color.b, -1);
+      L.state.setXYZW(i, 0, 0, 0, 0);
+    }
+  }
   for (const b of flow) {
     const gap = (b.s - car.s) * (reverseView ? -1 : 1);
     if (abs(gap) > drawDistance[prefs.quality]) continue;
@@ -1136,14 +1153,7 @@ export function updateFleet(reverseView) {
       i = L.mesh.count++,
       p = routeAt(toStation(b.s)),
       blink = (raceTime + 0.213 * b.id) % 0.775 < 0.381 ? 1 : 0;
-    roadVector(p, b.x, 0, dummy.position);
-    roadRot(p, dummy.rotation, b.psi);
-    if (b.dir < 0) dummy.rotateY(PI);
-    dummy.updateMatrix();
-    L.mesh.setMatrixAt(i, dummy.matrix);
-    shadowMatrix.copy(dummy.matrix).scale(shadowScale.set(b.type.w * 1.63, 1, b.type.l * 1.28));
-    shadowMatrix.elements[13] += 0.015;
-    shadows.setMatrixAt(shadows.count++, shadowMatrix);
+    place(b, L, i, p, b.type);
     const color =
       colors[
         b.police ? 0 : b.kind === 4 ? (b.id % 2 === 0 ? 7 : 5) : b.kind === 3 ? (b.id % 3 === 0 ? 2 : 7) : b.paint
@@ -1620,7 +1630,7 @@ export function interactions(h) {
   }
   if (service) {
     const bay = pullOff(p.s);
-    serviceContact(p, bay.offset, width, length, bay.type === 'gas' ? pumps : parked);
+    serviceContact(p, bay.offset, width, length, bay.type === 'gas' ? gasSolids : parkingSolids);
   }
   for (const b of flow) {
     const dz = b.s - p.s,

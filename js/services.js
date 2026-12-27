@@ -1,19 +1,45 @@
 // All footprints use road coordinates (metres from the centre of a service area).
 import { pumpOffsets, rightEdge, dividerWidth, paved } from './road.js';
 
+export const trafficTypes = [
+  { name: 'Sedan', w: 1.79, h: 1.438, l: 4.68, wb: 2.752, wheel: 0.328, max: 41.66 },
+  { name: 'SUV', w: 1.94, h: 1.765, l: 4.825, wb: 2.83, wheel: 0.375, max: 36.34 },
+  { name: 'Hatch', w: 1.732, h: 1.486, l: 4.073, wb: 2.54, wheel: 0.31, max: 35.53 },
+  { name: 'Van', w: 1.89, h: 2.404, l: 5.365, wb: 3.27, wheel: 0.356, max: 29.324 },
+  { name: 'Hauler', w: 2.433, h: 3.846, l: 12.559, wb: 6.33, wheel: 0.484, max: 26.64 },
+  { name: 'Coupe', w: 1.86, h: 1.316, l: 4.47, wb: 2.6, wheel: 0.343, max: 53.55 },
+];
+
 export const pumps = pumpOffsets.map(z => ({ x: 19.6, z, w: 2.78, l: 5.55 }));
-export const bays = [];
-export const parked = [];
-function row(x, z, count, depth, pitch, occupied, truck = false) {
+export const bays = [], gasBays = [], parked = [], gasParked = [];
+export const parkingSolids = [], gasSolids = [...pumps];
+
+// All bays are perpendicular to the road. Position the stop at the back,
+// leaving room for the full vehicle footprint even in the empty spaces.
+function row(x, z, count, facing, occupants, gas = false, truck = false) {
+  const depth = truck ? 19 : 6.4, pitch = truck ? 6 : 3.7;
+  const solids = gas ? gasSolids : parkingSolids;
   for (let i = 0; i < count; i++) {
-    const bay = { x, z: z + i * pitch, depth, pitch, truck };
-    bays.push(bay);
-    if (occupied.includes(i)) parked.push({ ...bay, w: truck ? 17.4 : 4.57, l: truck ? 2.58 : 2.04 });
+    const center = z + i * pitch;
+    const stop = { x: x - facing * (depth / 2 - 0.31), z: center, w: 0.22, l: truck ? 3.5 : 1.98 };
+    const bay = { x, z: center, depth, pitch, truck, facing, stop, last: i === count - 1 };
+    (gas ? gasBays : bays).push(bay);
+    solids.push(stop);
+    if (!occupants[i]) continue;
+    const [kind, paint, reverse] = occupants[i];
+    const psi = facing * (reverse ? -1 : 1) * Math.PI / 2;
+    const { w, l } = trafficTypes[kind];
+    const vehicle = { ...bay, kind, paint, psi, w: l, l: w };
+    (gas ? gasParked : parked).push(vehicle);
+    solids.push(vehicle);
   }
 }
-row(31.7, -56, 8, 19, 6, [0, 3, 5], true);
-row(22.2, 11, 14, 6.4, 3.7, [1, 4, 8, 12]);
-row(38.2, 11, 14, 6.4, 3.7, [0, 3, 6, 10, 13]);
+// Slot -> [body style, paint, backed in].
+row(31.7, -56, 8, -1, { 0: [4, 7], 3: [4, 5], 5: [4, 4] }, false, true);
+row(22.2, 11, 14, 1, { 1: [5, 4], 4: [2, 7, true], 8: [1, 3], 12: [0, 5] });
+row(38.2, 11, 14, -1, { 0: [1, 7], 3: [0, 0], 6: [5, 6], 10: [3, 2], 13: [2, 1, true] });
+row(21.4, -70, 5, -1, { 0: [5, 5], 2: [1, 7], 4: [0, 4, true] }, true);
+row(21.4, 55, 5, -1, { 1: [2, 1], 3: [5, 6, true] }, true);
 
 // The guardrail mesh joins samples four metres apart. Test the actual corners
 // against those same segments so steering along the fork does not narrow it.
