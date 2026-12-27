@@ -2013,6 +2013,14 @@ kbd {
   letter-spacing: 0;
   color: white;
 }
+.meterLabel.trip {
+  margin-top: 0.45em;
+  text-transform: none;
+}
+#trip {
+  font-size: max(11px, 1.2em);
+  color: #80e9ca;
+}
 .healthTrack {
   height: 4px;
   margin: 0.55em 0 0.7em;

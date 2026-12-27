@@ -679,7 +679,10 @@ export function updateInterior(dt) {
     height = tan * 2,
     aspect = cam.aspect;
   const scale = height / 1.238;
+  // Leave more windshield above the instruments, including narrow layouts.
   b.root.scale.set(scale, scale, 1);
+  b.cabin.position.y = -0.039;
+  b.roof.visible = false;
   b.wheel.rotation.z = -p.delta * (14.45 / config().steer);
   const side = model.seating.scale.x;
   const electric = !!config().electric;
@@ -688,12 +691,13 @@ export function updateInterior(dt) {
   if (b.ev) b.ev.dash.visible = electric;
   if (electric) {
     const tablet = b.ev.tablet;
+    b.ev.dash.position.y = -0.039;
     tablet.scale.setScalar(clamp(aspect / 1.12, 0.47, 1));
     tablet.position.x = side * lerp(0.094, 0.282, ease(0.5, 1.44, aspect));
     tablet.rotation.y = -0.22 * side;
   }
   b.steering.position.x = -side * lerp(0.026, 0.145, ease(0.52, 1.55, aspect));
-  b.steering.position.y = -0.284 + p.heave * 0.48 - p.pitch * 0.046;
+  b.steering.position.y = -0.323 + p.heave * 0.48 - p.pitch * 0.046;
   b.steering.rotation.x = -0.18 + p.pitch * 0.32;
   b.cabin.position.x = (b.steering.position.x + 0.061 * side) * 1.35;
   if (b.cabin.scale.x !== side) {
@@ -707,7 +711,7 @@ export function updateInterior(dt) {
   for (let i = 0; i < 2; i++) {
     const a = b.pillars[i],
       s = i === 0 ? -1 : 1;
-    a.position.x = s * (0.486 * aspect + 0.034);
+    a.position.x = s * (0.51 * aspect + 0.049);
     a.scale.x = s * clamp(aspect * 0.735, 0.51, 1.19);
   }
   const angle = 0.042 + 1.855 * (0.5 - 0.5 * cos(TAU * p.wiper));

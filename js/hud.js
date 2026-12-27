@@ -32,6 +32,7 @@ const counters = Object.fromEntries(
     'health',
     'healthBar',
     'cash',
+    'trip',
     'notify',
     'draftTag',
     'speedFactor',
@@ -168,7 +169,7 @@ function drawTach(x, y, scale, slim = false) {
     hudText(visibleView === 7 ? 'REAR LOOK' : cameras[activeView].toUpperCase(), 0, 109, '710 11px Inter', '#dee7f2');
   pen.restore();
 }
-function drawRadar(x, y, s, compact = false) {
+function drawRadar(x, y, s) {
   const p = car,
     scale = 6.48,
     dist = 17;
@@ -242,11 +243,6 @@ function drawRadar(x, y, s, compact = false) {
     arc2d(23, a - 0.56, a + 0.56, '#ff423a', 3);
   }
   for (let i = 0; i < 4; i++) arc2d(77, (i * PI) / 2 + 0.42, (i * PI) / 2 + 1.156, '#dfeaff45', 0.92);
-  if (!compact) {
-    pen.shadowBlur = 6;
-    pen.shadowColor = '#000';
-    hudText((run.dist / 1000).toFixed(2) + ' KM', 0, 100, '700 17px Meter', '#f1f4f8');
-  }
   pen.restore();
 }
 function drawAssist(x, y, k) {
@@ -289,7 +285,7 @@ export function renderHUD(dt) {
         a = clamp(w / 633, 0.45, 0.923);
       if (cockpit) drawAssist(w * 0.5, h - 48, clamp(t, 0.55, 0.89));
       else drawTach(w * 0.5, h - t * 106 - 37, t, true);
-      drawRadar(cockpit ? 81 * a + 16 : w - 82 * a - 16, h * (cockpit ? 0.208 : 0.219), a, true);
+      drawRadar(cockpit ? 81 * a + 16 : w - 82 * a - 16, h * (cockpit ? 0.208 : 0.219), a);
     } else {
       // Keep both the needle and the radar outside the chase silhouette.
       const s = clamp(min(h / 748, w / 1515), 0.398, 0.937);
@@ -299,7 +295,7 @@ export function renderHUD(dt) {
       const right = narrow ? w * 0.896 : w * 0.5 + h * 0.279 + free * 0.522;
       if (cockpit) drawAssist(w * 0.675, h * 0.941, clamp(w / 1240, 0.49, 0.934));
       else drawTach(right, narrow ? h * 0.233 : h - 117 * s - 13, s, true);
-      drawRadar(left, narrow ? h * 0.264 : h - 126 * s - 13, s, true);
+      drawRadar(left, narrow ? h * 0.264 : h - 126 * s - 13, s);
     }
   } else {
     const s = clamp(k, 0.55, 1.47),
@@ -314,6 +310,7 @@ export function renderHUD(dt) {
     if (el.textContent !== str) el.textContent = str;
   };
   txt(ui.health, car.integrity + '%');
+  txt(ui.trip, (run.dist / 1000).toFixed(2) + ' km');
   txt(ui.cash, money(earnings(run)));
   ui.healthBar.style.transform = 'scaleX(' + car.integrity / 100 + ')';
   ui.healthBar.style.background = car.integrity > 55 ? '#80e9ca' : car.integrity > 25 ? '#ffd02b' : '#ff5545';
