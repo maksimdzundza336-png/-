@@ -143,8 +143,8 @@ function drawInstruments(tex) {
     k = 142 + 612 * at,
     y = 78 + sqr(at - 0.514) * 224;
   dialLine(ctx, [k, y + 1], [k - 9 * (0.5 - at), y + 49], red, 7);
-  textCenter(ctx, p.gear + 1, 343, 206, 117, 'Barlow', n > 0.948 ? red : warm);
-  textCenter(ctx, prefs.manual ? 'M' : 'D', 269, 221, 36, 'Meter', dim);
+  textCenter(ctx, p.gear < 0 ? 'R' : p.gear + 1, 343, 206, 117, 'Barlow', n > 0.948 ? red : warm);
+  textCenter(ctx, p.gear < 0 ? '' : prefs.manual ? 'M' : 'D', 269, 221, 36, 'Meter', dim);
   textCenter(ctx, round(p.u * 3.6), 548, 202, 122, 'Meter', white);
   textCenter(ctx, 'KM/H', 686, 226, 26, 'Meter', dim);
   textCenter(ctx, round(p.rpm) + '  RPM', 441, 274, 29, 'Meter', white);

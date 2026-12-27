@@ -396,6 +396,16 @@ function createMirror() {
 function changeModel() {
   if (model) dropGroup(model.root);
   model = buildCar(config(), prefs);
+  const lamps = (model.reverseLights = new T.Group());
+  const lens = new T.BoxGeometry(0.16, 0.055, 0.036);
+  const white = new T.MeshBasicMaterial({ color: 0xf4fbff, toneMapped: false });
+  for (const side of [-1, 1]) {
+    const lamp = new T.Mesh(lens, white);
+    lamp.position.set(side * config().W * 0.29, config().H * 0.43, model.G.back + 0.01);
+    lamps.add(lamp);
+  }
+  lamps.visible = false;
+  model.tail.add(lamps);
   scene.add(model.root);
   model.signals(false, false, false, 0, 0, 1, 0, true);
 }
@@ -557,7 +567,7 @@ function stepSimulation(h = DT) {
   simTicks++;
   raceTime += h;
   if (mode === 'impact') {
-    car.s += car.u * cos(car.psi) * h * 0.23;
+    car.s += (car.gear < 0 ? -car.u : car.u) * cos(car.psi) * h * 0.23;
     car.psi += car.yaw * h * 0.454;
     car.yaw *= 0.956;
     car.u *= 0.966;
@@ -669,6 +679,7 @@ function moveModel() {
     a.hub.rotation.y = a.front ? -p.delta : 0;
     a.hub.position.y = config().r + 0.0015 * ease(6, 31, p.u) * sin((p.s + (a.front ? 2 : 0)) * 3.52);
   }
+  model.reverseLights.visible = p.gear < 0;
   model.signals(p.brake > 0.096 || p.hand > 0.36, p.blink, p.hi, p.heat, p.flame / 0.143, wetness, raceTime);
   const fwd = new T.Vector3(0, 0, -1).applyEuler(model.root.rotation);
   world.R.forward.value.copy(fwd);
@@ -1062,6 +1073,7 @@ function returnGarage() {
   interior.root.visible = false;
   cameraGarage();
   garage.root.visible = true;
+  model.reverseLights.visible = false;
   model.root.position.set(0, 0, 0);
   model.root.rotation.set(0, 0, 0);
   model.body.rotation.set(0, 0, 0);

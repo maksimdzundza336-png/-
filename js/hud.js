@@ -135,8 +135,8 @@ function drawTach(x, y, scale, slim = false) {
   pen.shadowOffsetY = 1;
   hudText(round(p.u * 3.6), -4, -18, 'italic 800 78px Barlow', white);
   hudText('KM/H', -17, 29, '800 12px Inter', edge);
-  hudText(prefs.manual ? 'M' : 'D', 14, 30, '700 13px Inter', edge);
-  hudText(p.gear + 1, 35, 22, 'italic 800 44px Barlow', shiftColor);
+  hudText(p.gear < 0 ? '' : prefs.manual ? 'M' : 'D', 14, 30, '700 13px Inter', edge);
+  hudText(p.gear < 0 ? 'R' : p.gear + 1, 35, 22, 'italic 800 44px Barlow', shiftColor);
   pen.shadowBlur = 0;
   const label = c.boost ? 'BOOST' : 'LOAD';
   hudText(label, -69, 56, '750 10px Inter', edge, 'left');
