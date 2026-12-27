@@ -61,7 +61,7 @@ import {
   underground,
 } from './main.js';
 
-import { period, underpasses, rightEdge, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
+import { period, underpasses, paved, rightEdge, dividerWidth, pumpOffsets, pullOff, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 /* ── SKY ── */
 // Tileable value noise. Pack asphalt aggregate, two slope channels and a water-depth field.
 function surfMaps() {
@@ -488,9 +488,13 @@ function roadShader(R) {
  float aa=min(.235,fwidth(x)*.534+.004),da=min(1.17,fwidth(p.y)*.596+.017);
  float mid=stripe(s1,.074,aa)*(1.-smoothstep(3.006-da,3.006+da,dash));
  float plaza=abs(wrap(along-1872.,2160.));
- float extension=x>0. ? 9.51*(1.-smoothstep(80.,216.,plaza)) : 0.;
+ bool fuel=abs(wrap(along-1872.,4320.))<216.;
+ float fork=1.-smoothstep(80.,144.,plaza);
+ float extra=fuel ? 5.*(1.-smoothstep(144.,216.,plaza))+11.51*fork : 9.51*(1.-smoothstep(80.,216.,plaza));
+ float extension=x>0. ? extra : 0.;
  float curb=edge-extension;
  float ramp=smoothstep(.01,1.,extension);
+ if(fuel && plaza<144.)ramp=0.;
  float lines=max(stripe(edge-7.433,.09,aa)*mix(1.,1.-smoothstep(1.,2.,dash),ramp),mid*(1.-smoothstep(7.3,7.5,edge)));
  float yellow=stripe(curb-8.085,.059,aa);
  if(twoWay>.5 && edge<.49){
@@ -499,7 +503,10 @@ function roadShader(R) {
  }
  if(x>9.){
   lines=max(lines,stripe(curb-7.45,.077,aa));
-  lines=max(lines,stripe(x-11.28,.064,aa)*(1.-smoothstep(.9,1.15,dash))*smoothstep(4.2,5.7,extension));
+  if(fuel){
+   lines=max(lines,stripe(x-9.05-5.*fork,.075,aa)*smoothstep(4.,5.,extension));
+   if(plaza<46.)lines=max(lines,stripe(abs(x-19.6)-1.68,.09,aa));
+  }else lines=max(lines,stripe(x-11.28,.064,aa)*(1.-smoothstep(.9,1.15,dash))*smoothstep(4.2,5.7,extension));
  }
  float textureWear=mix(1.,.66+.34*smoothstep(.12,.48,grit.r),1.-smoothstep(19.,48.,dist));
  float marker=stripe(curb-7.775,.049,aa)*stripe(wrap(along+1.39,5.),.112,da);
@@ -507,6 +514,7 @@ function roadShader(R) {
  float crack=texture2D(depth,p*vec2(.149,.032)).b;
  float join=stripe(abs(wrap(x+crack*.052,3.7))-1.815,.014,aa);
  vec3 road=vec3(.062,.075,.088)*asphalt*(1.-.44*puddles)*(1.-.1*join);
+ if(fuel && plaza<46. && abs(abs(x-19.6)-3.42)<1.68)road=mix(road,vec3(.03,.33,.235),.62);
  road=mix(road,vec3(.718,.753,.802),lines*textureWear);
  road=mix(road,vec3(.845,.39,.051),yellow*textureWear);
  road=mix(road,vec3(.038,.038,.041),bridge*.795);
@@ -521,7 +529,7 @@ function roadShader(R) {
  base=mix(base,vec3(1.184,.831,.548),dusk*(1.-t));
  base=mix(base,vec3(2.81,2.75,2.49),day*(1.-t));
  base+=twilight*vec3(.163,.202,.417)*(1.-t);
- if(x>8. && plaza<58.)base+=vec3(1.46,1.73,1.88)*soft((x-14.)*.239)*soft(plaza*.021);
+ if(x>8. && plaza<58.)base+=vec3(1.46,1.73,1.88)*soft((x-(fuel ? 19.6 : 14.))*.239)*soft(plaza*.021);
  float radial=length(wp-player);
  float hit=headlight(wp);
  vec3 wash=mix(vec3(.845,.924,1.),vec3(.714,.852,1.),beam);
@@ -850,11 +858,11 @@ function servicePlaza(set, root, r, s, litAt) {
     warm = [5.8, 3.8, 1.3],
     white = [3.8, 5.2, 6.6],
     red = [4.2, 0.14, 0.016];
-  // All structures lie beyond the open driving corridor x=8..18.
-  r.ribbon(s - 80, s + 80, 18, -0.05, 33, -0.05, 0x3e4449, 1, 40);
-  r.ribbon(s - 80, s + 80, 18, -0.064, 18, 0.19, 0xd6b269, 9, 40);
-  r.ribbon(s - 80, s + 80, 18, 0.19, 18.24, 0.19, 0xbbbab1, 9, 40);
-  for (let z = s - 78; z < s + 80; z += 4) r.rect(18.158, 0.186, z, 0.258, 0.035, 1.98, 0x252628, 9);
+  const edge = rightEdge(s);
+  r.ribbon(s - 80, s + 80, edge, -0.05, 33, -0.05, 0x3e4449, 1, 40);
+  r.ribbon(s - 80, s + 80, edge, -0.064, edge, 0.19, 0xd6b269, 9, 40);
+  r.ribbon(s - 80, s + 80, edge, 0.19, edge + 0.24, 0.19, 0xbbbab1, 9, 40);
+  for (let z = s - 78; z < s + 80; z += 4) r.rect(edge + 0.158, 0.186, z, 0.258, 0.035, 1.98, 0x252628, 9);
   for (let z = s - 66; z < s + 80; z += 33) {
     r.rect(25, 3.96, z, 0.17, 8.1, 0.17, 0x646873);
     r.rect(22, 8, z, 6.16, 0.17, 0.24, 0x666871);
@@ -872,21 +880,22 @@ function servicePlaza(set, root, r, s, litAt) {
       r.rect(25.25, 4.05, z, 0.19, 0.32, 3, warm, 3);
     }
     for (let at of [s - 32, s, s + 32]) {
-      r.rect(16, 5.06, at, 12, 0.67, 26, 0xd4e1e4);
-      r.rect(16, 5.19, at, 12.08, 0.22, 26.07, red, 3);
-      r.rect(16, 4.97, at, 12.07, 0.095, 26.08, warm, 3);
-      for (let z of [at - 8, at, at + 8]) {
-        r.rect(19.6, 0.125, z, 2.78, 0.32, 5.55, 0x9da7ac);
-        r.rect(20.45, 2.47, z, 0.49, 4.65, 1, 0xdee5e9);
-        r.rect(19, 0.94, z, 0.81, 1.49, 1.53, 0xb01915);
-        r.rect(19, 1.87, z, 0.71, 0.88, 1.44, 0xd2d9df);
-        r.rect(18.632, 1.86, z, 0.04, 0.52, 0.93, [0.1, 0.42, 0.46], 3);
-        r.rect(19, 2.37, z, 0.84, 0.12, 1.58, white, 3);
-        r.stick([18.8, 2.1, z + 0.63], [18.42, 0.66, z + 0.89], 0.087, 0x131b20);
-        r.stick([18.42, 0.66, z + 0.89], [18.5, 1.49, z + 0.47], 0.087, 0x131b20);
-        r.rect(14.85, 4.68, z, 7.49, 0.091, 0.418, white, 3);
-        litAt(13.6, 4.6, z, 4.5, 0xfff3d6);
-      }
+      r.rect(19.6, 5.06, at, 12, 0.67, 26, 0xd4e1e4);
+      r.rect(19.6, 5.19, at, 12.08, 0.22, 26.07, red, 3);
+      r.rect(19.6, 4.97, at, 12.07, 0.095, 26.08, warm, 3);
+    }
+    for (const offset of pumpOffsets) {
+      const z = s + offset;
+      r.rect(19.6, 0.125, z, 2.78, 0.32, 5.55, 0x9da7ac);
+      r.rect(20.45, 2.47, z, 0.49, 4.65, 1, 0xdee5e9);
+      r.rect(19, 0.94, z, 0.81, 1.49, 1.53, 0xb01915);
+      r.rect(19, 1.87, z, 0.71, 0.88, 1.44, 0xd2d9df);
+      r.rect(18.632, 1.86, z, 0.04, 0.52, 0.93, [0.1, 0.42, 0.46], 3);
+      r.rect(19, 2.37, z, 0.84, 0.12, 1.58, white, 3);
+      r.stick([18.8, 2.1, z + 0.63], [18.42, 0.66, z + 0.89], 0.087, 0x131b20);
+      r.stick([18.42, 0.66, z + 0.89], [18.5, 1.49, z + 0.47], 0.087, 0x131b20);
+      r.rect(19.6, 4.68, z, 10.8, 0.091, 0.418, white, 3);
+      for (const x of [16.2, 23]) litAt(x, 4.6, z, 4.5, 0xfff3d6);
     }
   } else {
     for (let k = -13; k <= 13; k++) {
@@ -1331,6 +1340,14 @@ function chunk(set, n) {
     if (opening && side === 1) {
       // Follow the same curve as the vehicle limit. Leave the plaza itself open.
       for (let z = s0; z < end; z += 4) {
+        if (dividerWidth(z + 2) > 0) {
+          const island = (s, h) => r.point(paved + dividerWidth(s), h, s);
+          const main = (s, h) => r.point(paved, h, s);
+          r.quad(main(z, 0), main(z, 0.76), main(z + 4, 0.76), main(z + 4, 0), light, 1);
+          r.quad(island(z, 0), island(z + 4, 0), island(z + 4, 0.76), island(z, 0.76), light, 1);
+          r.quad(main(z, 0.76), island(z, 0.76), island(z + 4, 0.76), main(z + 4, 0.76), 0x405345);
+          r.rect(paved + dividerWidth(z) / 2, 0.8, z, 0.13, 0.08, 0.22, amber, 3);
+        }
         if (abs(pullOff(z + 2).offset) < 80) continue;
         const rail = (s, h) => r.point(rightEdge(s) + 0.07, h, s);
         r.quad(rail(z, -0.15), rail(z + 4, -0.15), rail(z + 4, 0.89), rail(z, 0.89), 0x8c969f, 1);

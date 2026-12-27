@@ -1,5 +1,14 @@
 import { sign, cos, sin, abs, max, min, clamp, round } from './core.js';
 
+// Check both vehicles' local axes so empty corners of their road-aligned boxes cannot hit.
+export function touches(dx, dz, psi, width, length, other, w, l) {
+  const c = abs(cos(psi - other)), s = abs(sin(psi - other));
+  return abs(dx * cos(psi) - dz * sin(psi)) < width + w * c + l * s
+    && abs(dz * cos(psi) + dx * sin(psi)) < length + l * c + w * s
+    && abs(dx * cos(other) - dz * sin(other)) < w + width * c + length * s
+    && abs(dz * cos(other) + dx * sin(other)) < l + length * c + width * s;
+}
+
 // Project relative velocity onto the contact normal. Speeds are m/s in the road frame.
 export function contact(p, b, dx, dz, band, sw) {
   const side = sign(dx) || sign(b.x) || 1,
@@ -9,10 +18,11 @@ export function contact(p, b, dx, dz, band, sw) {
   const lateral = sw - abs(dx),
     depth = band - abs(dz);
   // Compare times since crossing the two faces of the expanded rectangle.
-  // The rounded outer 32 cm of each bumper deflects a glancing corner clip.
+  // Only a fresh, well-overlapped bumper crossing transfers longitudinal momentum.
   const across = side * vx,
     closing = along * vs;
-  const nose = closing > 0 && lateral > 0.32 && (across <= 0 || depth / closing <= lateral / across || depth < lateral);
+  const nose = closing > 0 && lateral > sw * 0.28 && depth < 0.1 + closing / 100
+    && depth * across <= lateral * closing;
   const nx = nose ? 0 : side,
     ns = nose ? along : 0;
   const relSpeed = max(0, nx * vx + ns * vs);

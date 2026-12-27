@@ -1,6 +1,6 @@
 import { config, prefs } from './career.js';
-import { rightEdge, paved, lanes, routeAt, roadVector, roadRot } from './road.js';
-import { contact, damage, deflect } from './collisions.js';
+import { rightEdge, dividerWidth, pullOff, pumpOffsets, paved, lanes, routeAt, roadVector, roadRot } from './road.js';
+import { contact, damage, deflect, touches } from './collisions.js';
 import { audioMix } from './audio.js';
 import {
   T,
@@ -1411,6 +1411,7 @@ function awardPass(b) {
 function impact(relSpeed, side, where, other, direct) {
   const p = car;
   const { critical, severity, loss } = damage(relSpeed, direct, config().durability);
+  const feedback = other && !direct ? 0.25 + 0.5 * severity : 1;
   const previous = other ? other.lastHit : (p.railAt ?? -20);
   if (!critical && raceTime - previous < 0.65) return;
   p.integrity = max(0, p.integrity - loss);
@@ -1423,15 +1424,15 @@ function impact(relSpeed, side, where, other, direct) {
     other.lastHit = raceTime;
     other.passed = true;
     other.close = 10;
-    other.wobble = side * (0.61 + 0.53 * severity) * (other.kind === 4 ? 0.6 : 1);
+    other.wobble = side * feedback * (0.61 + 0.53 * severity) * (other.kind === 4 ? 0.6 : 1);
     other.dx += other.wobble * 1.8;
     other.brake = 0.61;
     audioMix.horn(side);
   } else p.railAt = raceTime;
   const hard = critical || p.integrity === 0;
-  p.shock = hard ? 1 : 0.24 + severity * 0.43;
-  p.kick = hard ? 1.6 : 0.63 + severity * 0.72;
-  p.rv = side * (0.31 + 0.32 * severity);
+  p.shock = hard ? 1 : feedback * (0.24 + severity * 0.43);
+  p.kick = hard ? 1.6 : feedback * (0.63 + severity * 0.72);
+  p.rv = side * feedback * (0.31 + 0.32 * severity);
   run.event = direct ? 'Impact' : other ? 'Sideswipe' : 'Guardrail';
   run.until = raceTime + 0.98;
   run.lastGain = 0;
@@ -1446,10 +1447,11 @@ function impact(relSpeed, side, where, other, direct) {
     wreck();
   } else audioMix.bump(severity, !direct);
 }
-function railContact(left, right, hLen) {
+function railContact(left, right, hLen, divider, service) {
   const p = car;
   const side = p.x > right ? 1 : -1;
-  const slope = side < 0 ? 0 : rightEdge(p.s + 0.5) - rightEdge(p.s - 0.5);
+  const edge = side < 0 ? (service ? dividerWidth : null) : (divider && !service ? null : rightEdge);
+  const slope = edge ? edge(p.s + 0.5) - edge(p.s - 0.5) : 0;
   const relSpeed = max(0, (side * (p.dx - slope * p.ds)) / sqrt(1 + slope * slope));
   p.x = side > 0 ? right - 0.045 : left + 0.045;
   if (p.u < 0.3 && relSpeed < 0.3) return;
@@ -1460,7 +1462,7 @@ function railContact(left, right, hLen) {
 }
 function bump(b, dx, dz, band, sw, hLen) {
   const p = car;
-  const { side, along, nose, relSpeed, vs } = contact(p, b, dx, dz, band, sw);
+  const { side, along, nose, relSpeed } = contact(p, b, dx, dz, band, sw);
   if (relSpeed > 0.14 || p.u > 2) impact(relSpeed, side, clamp(-dz, -hLen, hLen), b, nose);
   if (mode !== 'drive') return;
   if (nose) {
@@ -1479,12 +1481,17 @@ function bump(b, dx, dz, band, sw, hLen) {
       p.u = clamp(p.u - along * b.dir * relSpeed * 1.08 * fraction, 0, 113);
       b.u = max(0, b.u + along * b.dir * relSpeed * 1.08 * (1 - fraction));
     }
+    deflect(p, side, relSpeed);
   } else {
-    p.x = b.x - side * (sw + 0.045);
-    p.u = max(0, p.u - 0.3 * relSpeed - min(p.u * 0.048, abs(vs) * 0.08 + 0.33));
-    b.u *= 0.984;
+    // Slide along the body. Apply the small impulse once, not every simulation tick.
+    p.x -= side * min(0.065, sw - abs(dx) + 0.002);
+    if (b.lastHit === raceTime) {
+      const nudge = side * min(0.55, 0.09 + 0.12 * relSpeed);
+      p.v -= nudge * cos(p.psi);
+      p.dx -= nudge;
+      p.u *= 1 - min(0.018, 0.002 + 0.002 * relSpeed);
+    }
   }
-  deflect(p, side, relSpeed);
 }
 export function interactions(h) {
   const p = car,
@@ -1500,17 +1507,33 @@ export function interactions(h) {
     length = c.L * 0.49,
     hLen = length * abs(cos(p.psi)) + width * abs(sin(p.psi)),
     extent = width * abs(cos(p.psi)) + length * abs(sin(p.psi));
-  const left = -paved + 0.094 + extent,
-    right = rightEdge(p.s) - 0.094 - extent;
+  const divider = dividerWidth(p.s);
+  const service = divider > 0 && p.x > paved + divider / 2;
+  const left = (service ? paved + divider : -paved) + 0.094 + extent,
+    right = (divider && !service ? paved : rightEdge(p.s)) - 0.094 - extent;
   if (p.x < left || p.x > right) {
-    railContact(left, right, hLen);
+    railContact(left, right, hLen, divider, service);
     if (mode !== 'drive') return;
+  }
+  if (service && abs(p.x - 19.6) < extent + 1.39) {
+    const offset = pullOff(p.s).offset;
+    for (const pump of pumpOffsets) {
+      const dz = offset - pump, dx = p.x - 19.6;
+      const depth = hLen + 2.775 - abs(dz);
+      if (depth <= 0) continue;
+      // Only the raised pump bases block the apron. The cross aisles stay open.
+      if (depth < extent + 1.39 - abs(dx)) {
+        p.s += (sign(dz) || 1) * depth;
+        p.u = 0;
+      } else p.x = 19.6 + (sign(dx) || 1) * (extent + 1.39);
+    }
   }
   for (const b of flow) {
     const dz = b.s - p.s,
       dx = b.x - p.x,
-      band = hLen + b.type.l * 0.5,
-      sw = extent + b.type.w * 0.49;
+      w = b.type.w * 0.47, l = b.type.l * 0.48,
+      band = hLen + l * abs(cos(b.psi)) + w * abs(sin(b.psi)),
+      sw = extent + w * abs(cos(b.psi)) + l * abs(sin(b.psi));
     const overlap = band - abs(dz),
       gain = (p.ds - velocity(b)) * p.dir;
     if (overlap > -3 && gain > 5 && !b.fly) {
@@ -1523,7 +1546,7 @@ export function interactions(h) {
         b.close = max(0, clearance);
         b.wrongWay = p.dir < 0 || (b.dir < 0 && p.x < -width);
       }
-      if (clearance < 0 && overlap > 0) {
+      if (clearance < 0 && overlap > 0 && touches(dx, dz, p.psi, width, length, b.psi, w, l)) {
         bump(b, dx, dz, band, sw, hLen);
         if (mode !== 'drive') return;
         p.x = clamp(p.x, left, right);
