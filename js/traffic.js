@@ -1,5 +1,6 @@
 import { config, prefs } from './career.js';
-import { rightEdge, dividerWidth, pullOff, pumpOffsets, paved, lanes, routeAt, roadVector, roadRot } from './road.js';
+import { rightEdge, dividerWidth, pullOff, paved, lanes, routeAt, roadVector, roadRot } from './road.js';
+import { pumps, parked, rampLimits, serviceContact } from './services.js';
 import { contact, damage, deflect, touches } from './collisions.js';
 import { audioMix } from './audio.js';
 import {
@@ -44,7 +45,7 @@ import {
   shader,
 } from './core.js';
 import { toStation, wetLighting, RouteBatch, tokyo, billboards } from './maps.js';
-import { plateTexture, cars } from './cars.js';
+import { paintMaterial, plateTexture, cars } from './cars.js';
 import {
   car,
   run,
@@ -66,7 +67,8 @@ import {
 const maxTraffic = 100;
 const drawDistance = [492, 377, 223],
   detailDistance = [62, 44, 27];
-const lampHeight = [0.717, 0.79, 0.712, 0.935, 0.72, 0.661];
+const lampHeight = [0.727, 0.846, 0.765, 1.03, 0.845, 0.631];
+const projectorHeight = [0.616, 0.733, 0.644, 0.841, 0.867, 0.543];
 export const trafficTypes = [
   { name: 'Sedan', w: 1.79, h: 1.438, l: 4.68, wb: 2.752, wheel: 0.328, max: 41.66 },
   { name: 'SUV', w: 1.94, h: 1.765, l: 4.825, wb: 2.83, wheel: 0.375, max: 36.34 },
@@ -130,9 +132,10 @@ function nearbyGeometry(i) {
       : lerp(R + 0.005, 0.173, ease(rad, rad + 0.043, dz));
   };
   const flank = (z, v) => {
-    const ridge = 0.011 * bell((v - 0.78) * 18),
-      flare = 0.037 * bell((axle(z) - 0.123) * 3.2);
-    return W * (0.973 - 0.041 * pow(abs(z / L), 7)) - 0.049 * pow(1 - v, 7) - 0.056 * pow(v, 8) + ridge + flare;
+    const ridge = 0.018 * bell((v - 0.782) * 17),
+      flare = (sport ? 0.056 : 0.039) * bell((axle(z) - 0.123) * 3.2),
+      scoop = (sport ? 0.048 : van ? 0.009 : 0.024) * bell((v - 0.39) * 5) * bell(z / F);
+    return W * (0.973 - 0.041 * pow(abs(z / L), 7)) - 0.049 * pow(1 - v, 7) - 0.056 * pow(v, 8) + ridge + flare - scoop;
   };
   const trunc = (x, y) => 0.048 * pow(abs(x) / W, 2) + 0.205 * pow(abs(x) / W, 8) + 0.046 * ease(0.266, 0.15, y);
   const side = (s, z, v, off = 0) => {
@@ -146,7 +149,7 @@ function nearbyGeometry(i) {
         upper(z) -
         0.014 * u * u -
         0.011 * u ** 12 +
-        0.016 * bell((abs(u) - 0.795) * 10.7) * bell((z + F) * 1.61) * ease(1, 0.951, abs(u));
+        (sport ? 0.049 : 0.031) * bell((abs(u) - 0.795) * 10.7) * bell((z + F) * 1.61) * ease(1, 0.951, abs(u));
     return [x, y, z - sign(z) * trunc(x, y) * ease(0.767, 1, abs(z) / L)];
   };
   const stations = range(19, (n) => lerp(-L, L, n / 18));
@@ -184,7 +187,7 @@ function nearbyGeometry(i) {
     // Visible deck metal beneath windscreen masks and above the doors.
     surface(root, paint, 24, 14, (u, v) => top(lerp(-L, L, u), v * 2 - 1));
     for (let s of sides) {
-      const ys = [0, 0.053, 0.24, 0.69, 0.757, 0.859, 0.956, 1];
+      const ys = [0, 0.053, 0.19, 0.38, 0.69, 0.779, 0.859, 0.956, 1];
       surface(root, paint, stations.length - 1, ys.length - 1, (u, v, j, k) => side(s, stations[j], ys[k]));
       surface(root, dark, stations.length - 1, 1, (u, v, j) => {
         const p = side(s, stations[j], 0);
@@ -386,7 +389,8 @@ function nearbyGeometry(i) {
       across(plastic, -W * 0.878, W * 0.878, 0.167, 0.243, 0.009, 0.036);
       if (front) {
         across(meshGrille, -W * 0.419, W * 0.419, outer * 0.51, outer * 0.821, 0.014, 0.044);
-        across(black, -W * 0.525, W * 0.525, 0.256, outer * 0.445, 0.016);
+        across(meshGrille, -W * 0.525, W * 0.525, 0.256, outer * 0.445, 0.016);
+        across(steel, -W * 0.535, W * 0.535, 0.236, 0.254, 0.023, 0.027);
         for (let a of [0.526, 0.741, 0.823])
           across(a === 0.741 ? plastic : chrome, -W * 0.43, W * 0.43, outer * a, outer * a + 0.013, 0.024, 0.031);
       } else {
@@ -396,7 +400,15 @@ function nearbyGeometry(i) {
         across(dark, -0.274, 0.274, outer - 0.411, outer - 0.381, 0.029);
         cyl(root, chrome, 0, outer - 0.128, s * (L + 0.031), 0.041, 0.019, 'z', 13);
         cyl(root, dark, 0, outer - 0.128, s * (L + 0.042), 0.029, 0.019, 'z', 13);
-        if (sport) across(tail, -0.618, 0.618, outer - 0.199, outer - 0.183, 0.031, 0.029);
+        if (sport || suv) {
+          const y = outer - (sport ? 0.14 : 0.176);
+          across(black, -W * 0.431, W * 0.431, y - 0.026, y + 0.026, 0.039, 0.047);
+          across(tail, -W * 0.431, W * 0.431, y - 0.011, y + 0.011, 0.049, 0.047);
+        }
+        if (sport) {
+          across(black, -W * 0.46, W * 0.46, 0.165, 0.284, 0.027);
+          for (const x of [-0.31, -0.12, 0.12, 0.31]) box(root, plastic, x, 0.208, L, 0.022, 0.125, 0.142);
+        }
         if (hatch || van || suv || sport) {
           const point = hatch || suv || van ? roofC : boot + 0.424;
           const h = hatch || suv || van ? H - 0.015 : upper(L) + 0.032;
@@ -411,9 +423,14 @@ function nearbyGeometry(i) {
           across(mt, x0 * t * W, x1 * t * W, lampY + y0, lampY + y1, z, curve, 7);
         band(black, 0.374, 0.95, -0.099, 0.074, 0.029);
         if (front) {
-          band(chrome, 0.439, 0.889, -0.042, 0.057, 0.043);
+          band(steel, 0.439, 0.889, -0.042, 0.057, 0.043);
           band(drl, 0.442, 0.9, -0.061, -0.035, 0.049);
-          band(drl, 0.549, 0.724, -0.022, 0.038, 0.053);
+          band(drl, 0.438, 0.467, -0.044, 0.043, 0.051);
+          for (const f of [0.56, 0.716]) {
+            const [x, y, z] = line(t * W * f, lampY + 0.008 + 0.047 * f * f, 0.057);
+            cyl(root, dark, x, y, z, 0.052, 0.024, 'z', 12);
+            cyl(root, drl, x, y, z - 0.017, f < 0.6 ? 0.039 : 0.032, 0.011, 'z', 12);
+          }
           band(turn[j], 0.819, 0.922, -0.03, 0.055, 0.054);
           across(black, 0.587 * t * W, 0.844 * t * W, 0.271, 0.436, 0.011, 0.034, 5);
           across(drl, 0.63 * t * W, 0.824 * t * W, 0.319, 0.337, 0.029, 0.039, 5);
@@ -423,7 +440,10 @@ function nearbyGeometry(i) {
           band(red, 0.382, 0.946, -0.084, 0.058, 0.037);
           band(tail, 0.427, 0.891, 0.015, 0.049, 0.048);
           band(tail, 0.472, 0.923, -0.056, -0.033, 0.046);
-          band(stop, 0.567, 0.846, -0.033, 0.013, 0.047);
+          for (let k = 0; k < 4; k++) {
+            const x = 0.528 + k * 0.076;
+            band(stop, x, x + 0.061, -0.029, 0.009, 0.047);
+          }
           band(tail, 0.898, 0.935, -0.052, 0.034, 0.047);
           band(turn[j], 0.834, 0.926, -0.03, 0.013, 0.055);
           if (van || hatch) band(tail, 0.858, 0.927, -0.263, -0.057, 0.047);
@@ -507,13 +527,24 @@ function nearbyGeometry(i) {
       hoop(root, chrome, off + s * 0.127, R, z, radius, 0.011, 'x', 24, TAU, 4);
       cyl(root, dark, off + s * 0.124, R, z, radius * 0.254, 0.058, 'x', 12);
       cyl(root, chrome, off + s * 0.153, R, z, radius * 0.177, 0.009, 'x', 10);
-      if (!truck) box(root, plastic, off + s * 0.125, R, z + radius * 0.599, 0.021, radius * 0.86, radius * 0.267);
+      if (!truck) {
+        box(root, sport ? red : steel, off + s * 0.122, R, z + radius * 0.599, 0.018, radius * 0.86, radius * 0.267);
+        for (let k = 0; k < 5; k++) {
+          const a = (k * TAU) / 5;
+          const bolt = cyl(root, metal, off + s * 0.156, R + 0.045 * cos(a), z + 0.045 * sin(a), 0.008, 0.01, 'x', 6);
+          bolt.userData.axle = [z, R, s];
+        }
+      }
       const spokes = [7, 6, 5, 6, 9, 10][i];
       for (let j = 0; j < spokes; j++) {
         const a = (j * TAU) / spokes,
           pt = (d, t) => [off + s * (0.131 + d * 0.009), R + d * radius * cos(t), z + d * radius * sin(t)];
-        const part = beam(root, chrome, pt(0.145, a), pt(0.978, a + 0.094), 0.022, sport ? 0.023 : 0.038);
+        const part = beam(root, van || truck ? steel : chrome, pt(0.145, a), pt(0.978, a + 0.094), 0.022, sport ? 0.023 : 0.038);
         part.userData.axle = [z, R, s];
+        if (sport || suv) {
+          const fork = beam(root, steel, pt(0.47, a + 0.031), pt(0.98, a - 0.152), 0.017, 0.019);
+          fork.userData.axle = part.userData.axle;
+        }
       }
     }
   if (i === 0) {
@@ -530,13 +561,14 @@ function bakeTraffic(root, materials) {
     axle = [],
     colors = [],
     uv = [],
-    idx = [];
+    idx = [], body = [];
   root.traverse((o) => {
     if (!o.isMesh) return;
     const g = o.geometry.applyMatrix4(o.matrixWorld),
       p = g.attributes.position;
     const a = o.userData.axle || [0, 0, 0],
       m = o.material,
+      indices = m.userData.n === 0 ? body : idx,
       c = m.color,
       b = pos.length / 3;
     for (let j = 0; j < p.count; j++) {
@@ -546,13 +578,15 @@ function bakeTraffic(root, materials) {
       id.push(m.userData.n);
       colors.push(c.r, c.g, c.b);
       axle.push(...a);
-      if (!g.index) idx.push(b + j);
+      if (!g.index) indices.push(b + j);
     }
-    if (g.index) for (let n of g.index.array) idx.push(n + b);
+    if (g.index) for (let n of g.index.array) indices.push(n + b);
     g.dispose();
   });
   for (const m of materials) m.dispose();
-  const geo = geometry(pos, idx, uv, normal);
+  const geo = geometry(pos, idx.concat(body), uv, normal);
+  geo.addGroup(0, idx.length, 0);
+  geo.addGroup(idx.length, body.length, 1);
   geo.setAttribute('tint', new T.Float32BufferAttribute(colors, 3));
   geo.setAttribute('modeId', new T.Float32BufferAttribute(id, 1));
   geo.setAttribute('axle', new T.Float32BufferAttribute(axle, 3));
@@ -794,8 +828,8 @@ function trafficGeometry(index, low = false) {
       const a = front ? 0.692 : 0.701;
       box(q * a * W, y, d, 0.586 * W, 0.166, 0.091, tire, 2);
       if (front) {
-        box(q * 0.721 * W, y, d - 0.051, 0.366 * W, 0.097, 0.036, white, 6);
-        box(q * 0.584 * W, y - 0.066, d - 0.055, 0.316 * W, 0.026, 0.034, white, 6);
+        box(q * 0.641 * W, y, d - 0.051, 0.236 * W, 0.078, 0.036, white, 6);
+        box(q * 0.667 * W, y - 0.066, d - 0.055, 0.452 * W, 0.033, 0.034, white, 6);
       } else {
         box(q * 0.71 * W, y + 0.033, d + 0.054, 0.477 * W, 0.068, 0.039, white, 4);
         box(q * 0.757 * W, y - 0.038, d + 0.049, 0.287 * W, 0.056, 0.039, white, 5);
@@ -811,7 +845,8 @@ function trafficGeometry(index, low = false) {
       box(0, 0.235, d - 0.043, 1.66, 0.133, 0.084, tire, 2);
     } else {
       box(0, 0.334, d + 0.014, W * 1.692, 0.069, 0.046, black, 2);
-      box(0, tline(d) - 0.046, d + 0.036, coupe ? 1.66 : 0.17, 0.027, 0.047, white, coupe ? 4 : 2);
+      if (coupe || suv) box(0, y + 0.033, d + 0.054, W * 0.92, 0.035, 0.036, white, 4);
+      else box(0, tline(d) - 0.046, d + 0.036, 0.17, 0.027, 0.047, silver, 2);
       if (coupe) box(0, tline(d) + 0.033, d - 0.039, 1.446, 0.046, 0.139, tire, 2);
       box(0, H - 0.117, c0 + 0.058, 0.34, 0.053, 0.032, white, 5);
     }
@@ -836,6 +871,39 @@ function trafficGeometry(index, low = false) {
   geo.setAttribute('modeId', new T.Float32BufferAttribute(b.id, 1));
   return geo;
 }
+const patrolPaint = ` if(patrol>.5){
+   float y=localPt.y,z=localPt.z;
+   bool door=abs(localPt.x)>.715 && abs(z-.076)<1.08;
+   bool trunk=z>2.175 && y>.507;
+   if(door||trunk||y>1.39)pigment=vec3(.842,.886,.95);
+   if((door||trunk)&&abs(y-.52)<.026)pigment=vec3(.968,.588,.008);
+   if(door||trunk){
+    vec2 label=vec2(trunk?localPt.x*1.67:-sign(localPt.x)*(z-.076)*1.027,(y-.676)*5.8)+.5;
+    if(all(greaterThan(label,vec2(0.)))&&all(lessThan(label,vec2(1.))))
+     pigment*=texture2D(policeSign,label).rgb;
+   }
+ }
+`;
+
+// One extra instanced draw for nearby body panels. Wheels, glass and signals
+// retain the animation shader. Distant and economy LODs use a single draw.
+function closePaint(mt) {
+  const paint = paintMaterial(0xffffff), finish = paint.onBeforeCompile;
+  paint.userData.wet = mt.uniforms.wetness;
+  paint.onBeforeCompile = (s) => {
+    finish(s);
+    s.uniforms.policeSign = mt.uniforms.policeSign;
+    s.vertexShader = 'attribute vec4 bodyColor; varying vec4 fleetTint;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n fleetTint=bodyColor;');
+    s.fragmentShader = 'uniform sampler2D policeSign; varying vec4 fleetTint;\n' +
+      s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 pigment=fleetTint.rgb, localPt=localPaint;
+      float patrol=fleetTint.w;
+      ${patrolPaint}
+      diffuseColor.rgb*=pigment;`);
+  };
+  return paint;
+}
 function trafficMaterial(R) {
   const mat = shader(
     `attribute vec3 tint;attribute float modeId;attribute vec4 bodyColor;attribute vec4 state;attribute vec3 axle;
@@ -859,13 +927,32 @@ function trafficMaterial(R) {
  varying vec3 nrm,baseColor,shade;varying vec4 status;varying float kind;
  uniform sampler2D license,highrise,policeSign;
  varying vec3 localPt;varying float patrol;
+ // Isotropic GGX with Schlick Fresnel and joint Smith visibility. The
+ // finite width of the road lights sets a floor on apparent roughness.
+ float coatHighlight(vec3 n,vec3 v,vec3 l,float nv,float alpha){
+   vec3 h=normalize(v+l);
+   float nh=max(dot(n,h),0.),nl=max(dot(n,l),0.);
+   float a2=alpha*alpha;
+   float t=nh*nh*(a2-1.)+1.;
+   float D=a2/(3.141593*t*t);
+   float Vis=.5/max(.001,mix(2.*nl*nv,nl+nv,alpha));
+   float F=.04+.96*pow(clamp(1.-dot(v,h),0.,1.),5.);
+   return min(D*Vis*F*nl,2.5);
+ }
+ // The flake pattern stays attached to the panel through turns.
+ float paintFlake(vec3 p){
+   p=fract(floor(p*103.)*vec3(.1031,.103,.0973));
+   p+=dot(p,p.yzx+33.33);
+   return fract((p.x+p.y)*p.z);
+ }
  void main(){
  if(kind>15.5 && patrol<.5)discard;
  vec3 v=normalize(cameraPosition-wp);float d=length(cameraPosition-wp);
  vec3 n=normalize(nrm)*(gl_FrontFacing?1.:-1.);
  vec3 r=reflect(-v,n);
  float fy=clamp(dot(n,v),0.,1.);
- float shine=pow(1.-fy,4.);
+ float shine=pow(1.-fy,5.);
+ float fresnel=.04+.96*shine;
  float g=wrap(-wp.z-21.,mix(36.,12.,tunnel));
  vec3 l=normalize(vec3(sign(wp.x-player.x)*4.,8.,g));
  vec3 lamp=mix(lamps(-wp.z),vec3(1.,.38,.085),tunnel);
@@ -879,27 +966,18 @@ function trafficMaterial(R) {
  vec3 spec=lamp*(.172+shine*.58)*pow(max(dot(l,r),.0),24.)*light;
  float ambientOcclusion=.344+.656*smoothstep(.03,.744,localPt.y);
  vec3 pigment=baseColor;
- if(patrol>.5 && kind<.5){
-   float y=localPt.y,z=localPt.z;
-   bool door=abs(localPt.x)>.715 && abs(z-.076)<1.08;
-   bool trunk=z>2.175 && y>.507;
-   if(door||trunk||y>1.39)pigment=vec3(.842,.886,.95);
-   if((door||trunk)&&abs(y-.52)<.026)pigment=vec3(.968,.588,.008);
-   if(door||trunk){
-    vec2 label=vec2(trunk?localPt.x*1.67:-sign(localPt.x)*(z-.076)*1.027,(y-.676)*5.8)+.5;
-    if(all(greaterThan(label,vec2(0.)))&&all(lessThan(label,vec2(1.))))
-     pigment*=texture2D(policeSign,label).rgb;
-   }
- }
+ if(kind<.5){ ${patrolPaint} }
  vec3 paint=pigment*(li*(.442+.253*n.y))+.021*li*(.32+.38*n.y);
+ paint*=1.-.72*fresnel;
  float band=soft((r.y-.061)*19.);
- vec3 reflections=(vec3(.091,.147,.236)*max(r.y,.0)+spec+band*lamp*.183)*(.37+.66*shine);
- if(d<68.&&(kind<1.5||kind>14.5)){
+ vec3 sky=mix(vec3(.095,.177,.298),vec3(.53,.81,1.26),day);
+ sky=mix(sky,vec3(1.13,.484,.224),dusk)*(1.-tunnel);
+ vec3 reflections=(sky*max(r.y,.0)*.63+spec+band*lamp*.183)*(.37+.66*shine);
+ if(d<68.&&(kind<1.5||(kind>14.5&&kind<15.5))){
    float dist=1.-smoothstep(47.,68.,d);
    vec2 skyUV=vec2(fract(atan(r.z,r.x)*.15915494+.5),.148+r.y*1.45);
-   vec4 building=texture2D(highrise,skyUV,1.34);
-   vec3 sky=mix(vec3(.095,.177,.298),vec3(1.13,.484,.224),dusk);
-   vec3 city=sky*exp(-abs(r.y)*3.71);
+   vec4 building=texture2D(highrise,skyUV,kind<.5?1.15:.26);
+   vec3 city=sky*(exp(-abs(r.y)*3.71)+max(.0,r.y)*.85);
    city=mix(city,building.rgb*1.17,building.a);
    float topLight=mix(8.24,5.56,tunnel);
    vec3 dp=wp-player;
@@ -910,21 +988,37 @@ function trafficMaterial(R) {
    float across=soft((highway-5.774)*.768);
    float streak=(.229+1.978*across)*soft(g/(.67+tunnel*1.38));
    float barrier=soft((r.y+.039)*26.)*.189;
-   reflections=mix(reflections,(.046+.31*shine)*city*(1.-tunnel)
+   reflections=mix(reflections,(.061+.52*fresnel)*city*(1.-tunnel)
      +lamp*(barrier+.041*band+(.29+shine)*streak*smoothstep(.01,.158,r.y)+.067*soft((abs(r.x)-.48)*21.))
      +spec+vec3(.054,.067,.113)*max(0.,r.y),dist);
+   float coat=coatHighlight(n,v,l,fy,mix(.137,.096,wetness));
+   reflections+=lamp*coat*dist*(.34+1.22*light);
+   if(kind<.5){
+     float sheen=pow(max(0.,dot(r,l)),7.);
+     vec3 pearl=mix(vec3(.35,.46,.68),sqrt(pigment),.68);
+     paint+=pearl*(.084*li*shine+.24*lamp*sheen)*dist;
+     if(d<13.){
+       float flakes=smoothstep(.84,1.,paintFlake(localPt));
+       paint+=flakes*(1.-smoothstep(3.,13.,d))*(.023*li+.14*sheen*lamp);
+     }
+   }
  }
- vec3 c=paint+reflections;
- if(kind>.5)c=vec3(.002,.007,.016)+reflections*(.53+.93*shine)+li*.009;
+ vec3 c=paint+reflections*(1.+.29*wetness);
+ if(kind>.5)c=li*vec3(.005,.014,.022)+reflections*vec3(.69,.91,1.04)*(.92+1.1*fresnel);
  if(kind>1.5)c=shade*li*.544;
  c*=ambientOcclusion;
- if(kind>3.5)c=vec3(2.38,.013,.015)*(1.+2.41*status.x);
- if(kind>4.5)c=vec3(1.,.009,.003)*(.054+6.6*status.x);
+ if(kind>3.5)c=vec3(2.38,.021,.009)*(1.+2.41*status.x);
+ if(kind>4.5)c=vec3(.11,.002,.003)+vec3(7.1,.19,.042)*status.x;
  if(kind>5.5)c=vec3(5.3,6.42,8.4);
  if(kind>6.5)c=vec3(1.,.328,.019)*mix(.079,5.718,kind<7.5?status.y:status.z);
  if(kind>8.5)c=texture2D(license,tx).rgb*(.38+.31*hit);
  if(kind>9.5)c=vec3(2.29,.718,.167);
- if(kind>10.5)c=vec3(.023+step(.66,fract(tx.x*12.))*.053);
+ if(kind>10.5&&kind<12.5){
+   vec2 cell=localPt.xy*vec2(21.,32.);
+   vec2 lattice=abs(fract(vec2(cell.x+cell.y,cell.x-cell.y))-.5);
+   float wire=smoothstep(.365,.475,max(lattice.x,lattice.y));
+   c=li*mix(.019,.004+.087*wire,1.-smoothstep(8.,24.,d));
+ }
  if(kind>12.5)c=shade*li*(.247+.408*step(.66,fract(tx.x+status.w)));
  if(kind>13.5)c=shade*li*(.431+.056*step(.479,fract(tx.x*56.)));
  if(kind>14.5)c=shade*(.48*li+reflections*2.81)*ambientOcclusion;
@@ -966,9 +1060,13 @@ function contactShadows(root) {
     `
  varying vec2 q;
  void main(){
-  vec2 edge=max(abs(q)-vec2(.45,.56),vec2(0.));
-  float f=1.-smoothstep(.0,.445,length(edge));
-  gl_FragColor=vec4(.001,.002,.003,.72*f);
+  vec2 pos=abs(q);
+  vec2 edge=max(pos-vec2(.39,.52),vec2(0.));
+  float penumbra=1.-smoothstep(.02,.46,length(edge));
+  float chassis=1.-smoothstep(.05,.26,length(edge));
+  vec2 wheel=(pos-vec2(.54,.466))*vec2(5.5,7.);
+  float contact=1.-smoothstep(.17,1.,length(wheel));
+  gl_FragColor=vec4(.001,.002,.004,min(.96,.53*penumbra+.28*chassis+.38*contact));
  }`,
     {},
     {
@@ -991,7 +1089,8 @@ function contactShadows(root) {
 export function makeFlow() {
   const set = world,
     root = group(set.root),
-    mt = trafficMaterial(set.R);
+    mt = trafficMaterial(set.R),
+    close = [mt, closePaint(mt)];
   const layers = range(12, (i) => {
     let geo = i < 6 ? trafficGeometry(i, true) : nearbyGeometry(i - 6);
     const tint = new T.InstancedBufferAttribute(new Float32Array(maxTraffic * 4), 4).setUsage(T.DynamicDrawUsage);
@@ -1003,9 +1102,9 @@ export function makeFlow() {
     mesh.frustumCulled = false;
     root.add(mesh);
     mesh.count = 0;
-    return { tint, state, mesh };
+    return { tint, state, mesh, detailed: i >= 6 ? close : null };
   });
-  const colors = [0x1a2028, 0x252932, 0xabb0b2, 0x686d72, 0x782526, 0x1f374f, 0x938a7b, 0xe4e6e6, 0xaab2b9].map((k) =>
+  const colors = [0x151c29, 0x17433f, 0xabb9c3, 0x555e70, 0xaa1825, 0x194b89, 0xad7450, 0xeae9e3, 0x929da6].map((k) =>
     C(k),
   );
   set.fleet = {
@@ -1064,7 +1163,7 @@ export function updateFleet(reverseView) {
         const pos = lightPosition.set(red ? -0.304 : 0.304, b.type.h + 0.115, 0.15).applyMatrix4(dummy.matrix);
         rear.add(pos.x, pos.y, pos.z, red ? brake : blue, 0.97, 1.7, 1.11);
       }
-      const y = lampHeight[b.kind];
+      const y = seeingBack ? lampHeight[b.kind] : projectorHeight[b.kind];
       const radius = clamp(abs(gap) * 0.022, 0.75, 3.14);
       for (let s of [-1, 1]) {
         let v = lightPosition
@@ -1073,13 +1172,15 @@ export function updateFleet(reverseView) {
         let flash = blink && s === b.indicator * b.dir;
         let col = flash ? amber : seeingBack ? brake : driving;
         let intensity = flash ? 0.78 : seeingBack ? (b.brake > 0 ? 0.78 : 0.395) : 0.83;
-        rear.add(v.x, v.y, v.z, col, intensity * (1 - dusk * 0.592), radius, radius * 0.64);
-        if (abs(gap) < 90 && prefs.quality !== 2) rear.add(v.x, v.y, v.z, col, 0.19, radius * 1.31, radius * 0.137);
+        const glow = intensity * (1 - dusk * 0.48) * (1 + wetness * 0.16);
+        rear.add(v.x, v.y, v.z, col, glow, radius, radius * 0.58);
+        if (abs(gap) < 90 && prefs.quality !== 2) rear.add(v.x, v.y, v.z, col, glow * 0.41, radius * 1.57, radius * 0.106);
       }
     }
   }
   for (const k of layers) {
     k.mesh.visible = k.mesh.count > 0;
+    if (k.detailed) k.mesh.material = prefs.quality === 2 ? k.detailed[0] : k.detailed;
     k.mesh.instanceMatrix.needsUpdate = k.tint.needsUpdate = k.state.needsUpdate = true;
   }
   shadows.visible = shadows.count > 0;
@@ -1509,24 +1610,17 @@ export function interactions(h) {
     extent = width * abs(cos(p.psi)) + length * abs(sin(p.psi));
   const divider = dividerWidth(p.s);
   const service = divider > 0 && p.x > paved + divider / 2;
-  const left = (service ? paved + divider : -paved) + 0.094 + extent,
-    right = (divider && !service ? paved : rightEdge(p.s)) - 0.094 - extent;
+  const ramp = service || (!divider && rightEdge(p.s) > paved);
+  const limits = ramp && rampLimits(p, width, length, service);
+  const left = service ? limits.left : -paved + 0.094 + extent,
+    right = ramp ? limits.right : paved - (divider ? 0 : 0.094) - extent;
   if (p.x < left || p.x > right) {
     railContact(left, right, hLen, divider, service);
     if (mode !== 'drive') return;
   }
-  if (service && abs(p.x - 19.6) < extent + 1.39) {
-    const offset = pullOff(p.s).offset;
-    for (const pump of pumpOffsets) {
-      const dz = offset - pump, dx = p.x - 19.6;
-      const depth = hLen + 2.775 - abs(dz);
-      if (depth <= 0) continue;
-      // Only the raised pump bases block the apron. The cross aisles stay open.
-      if (depth < extent + 1.39 - abs(dx)) {
-        p.s += (sign(dz) || 1) * depth;
-        p.u = 0;
-      } else p.x = 19.6 + (sign(dx) || 1) * (extent + 1.39);
-    }
+  if (service) {
+    const bay = pullOff(p.s);
+    serviceContact(p, bay.offset, width, length, bay.type === 'gas' ? pumps : parked);
   }
   for (const b of flow) {
     const dz = b.s - p.s,

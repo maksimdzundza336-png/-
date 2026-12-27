@@ -102,29 +102,49 @@ let probes = {},
   scaleFactor = 1;
 function probe(studio) {
   const id = studio ? 'box' : 'open';
-  if (probes[id]) return probes[id].texture;
+  const key = studio ? id : `road-${prefs.map}-${prefs.weather}-${prefs.quality}`;
+  if (probes[id]?.texture.name === key) return probes[id].texture;
+  const { daylight = 0, sunset = 0, twilight = 0, fog = 0, wet = 0, storm = 0 } = weather[prefs.weather];
   if (!pmrem) pmrem = new T.PMREMGenerator(renderer);
   const rig = new T.Scene(),
     rand = randomSeed(777);
   const dome = shader(
     `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    `varying vec3 v; uniform float bay;
+    `varying vec3 v; uniform float bay,day,gold,blue,haze,rain,squall,coast;
  void main(){vec3 d=normalize(v);float y=d.y;
  vec3 c=mix(vec3(.028,.051,.09),vec3(.38,.5,.70),pow(1.-abs(y),3.4));
  c+=vec3(.09,.12,.18)*smoothstep(.55,1.,y);
  if(y<0.)c=mix(vec3(.038,.043,.05),vec3(.148,.168,.20),pow(1.+y,6.));
  if(y>.0)c+=vec3(.73,.82,1.)*pow(max(0.,dot(d,normalize(vec3(.61,.46,-.12)))),10.);
- c*=mix(.42,1.,bay);
+ if(bay<.5){
+  float horizon=exp(-abs(y)*4.4);
+  vec3 sky=mix(vec3(.014,.029,.069),vec3(.23,.33,.52),horizon);
+  sky=mix(sky,vec3(.035,.036,.14)+vec3(.48,.23,.34)*horizon,blue);
+  sky=mix(sky,vec3(.069,.098,.29)+vec3(1.6,.505,.13)*horizon,gold);
+  sky=mix(sky,mix(vec3(.19,.46,1.06),vec3(1.5,1.89,2.12),horizon),day);
+  sky=mix(sky,vec3(.18,.23,.31),.8*haze)*(1.-.32*squall);
+  vec3 sun=normalize(vec3(mix(.17,-.43,coast),.079+day*.32,-1.));
+  float mu=max(0.,dot(d,sun));
+  sky+=(vec3(1.,.42,.13)*gold+vec3(1.,.94,.82)*day)*(2.3*pow(mu,23.)+26.*pow(mu,630.));
+  vec3 ground=vec3(.028,.034,.041)*(.65+1.85*day)+sky*horizon*(.15+.42*rain);
+  c=mix(ground,sky,smoothstep(-.065,.01,y));
+ }
  gl_FragColor=vec4(c,1.);}`,
-    { bay: studio ? 1 : 0 },
+    { bay: studio ? 1 : 0, day: daylight, gold: sunset, blue: twilight, haze: fog,
+      rain: wet, squall: storm, coast: prefs.map === 2 ? 1 : 0 },
     { depthWrite: false },
   );
   const sphere = mesh(rig, new T.SphereGeometry(49, 28, 18), dome);
   sphere.renderOrder = -2;
   const ks = [lit(0x0a0f1a), lit(0x223141), lit(0x10171b), lit(0x43556a)];
   const neons = [lit(0xe0efff, 6), lit(0xa3d3ff, 2.2), lit(0xffbb73, 5), lit(0xff7127, 1.6)];
-  for (let j = 0; j < 55; j++) {
-    let a = (j / 55) * TAU,
+  if (!studio) {
+    for (const light of neons) light.color.multiplyScalar(1 - 0.89 * daylight - 0.36 * sunset - 0.52 * fog);
+    for (const wall of ks) wall.color.multiplyScalar(1 + 2.9 * daylight + 0.64 * sunset);
+  }
+  const count = studio || prefs.map === 0 ? 55 : 20;
+  for (let j = 0; j < count; j++) {
+    let a = (j / count) * TAU,
       d = 14 + rand() * 6,
       ww = 1.5 + rand() * 3,
       hh = 1.4 + rand() * 3.8;
@@ -182,7 +202,11 @@ function probe(studio) {
   sphere.removeFromParent();
   batch(rig);
   rig.add(sphere);
-  const rt = pmrem.fromScene(rig, 0.003, 0.1, 90, { size: 256 });
+  // Keep only the current driving probe and the studio probe resident.
+  const size = !studio && prefs.quality === 2 ? 128 : 256;
+  const rt = pmrem.fromScene(rig, studio ? 0.003 : 0.001 + 0.032 * fog, 0.1, 90, { size });
+  rt.texture.name = key;
+  probes[id]?.dispose();
   probes[id] = rt;
   dropGroup(rig);
   return rt.texture;
@@ -347,8 +371,8 @@ function resize() {
   const rp = studio ? [0.79, 0.6, 0.46][q] : [0.56, 0.395, 0.26][q];
   reflector.target.setSize(max(64, round(w * rp)), max(48, round(h * rp)));
   bloom.enabled = halfFloat && q !== 2;
-  bloom.strength = studio ? 0.144 : 0.3;
-  bloom.threshold = studio ? 2.25 : 1.21;
+  bloom.strength = studio ? 0.144 : 0.27;
+  bloom.threshold = studio ? 2.25 : 1.14;
   film.uniforms.res.value.set(w, h);
   film.uniforms.aspect.value = cam.aspect;
   film.uniforms.fx.value = q === 2 ? 0 : 1;
@@ -931,11 +955,16 @@ function drawScene(dt = 0, first = false) {
   renderer.info.reset();
   if (mode === 'garage') updateBay(dt);
   else {
+    scene.environment = probe(false);
     moveModel();
     changeView(dt, first);
     // The camera looks down its local -Z axis, including during view transitions.
     const reverseView = cam.matrixWorld.elements[10] < 0;
     updateRoute(dt, reverseView);
+    const { daylight = 0, fog = 0, twilight = 0 } = weather[prefs.weather];
+    renderer.toneMappingExposure = 1.065 - 0.18 * dusk - 0.23 * daylight + 0.06 * twilight + 0.05 * underground;
+    bloom.threshold = 1.14 + 0.79 * daylight + 0.24 * dusk;
+    bloom.strength = 0.265 + 0.075 * fog + 0.04 * wetness - 0.08 * daylight;
     updateFleet(reverseView);
     updateMist(dt);
     updateInterior(dt);
@@ -991,7 +1020,6 @@ function startRun(restart = false, saved = null) {
     frame = 0;
     garage.root.visible = false;
     scene.fog = new T.FogExp2(0x344659, 0.004);
-    scene.environment = probe(false);
     if (!world) {
       world = makeRoute();
       makeFlow();

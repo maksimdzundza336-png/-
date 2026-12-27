@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { contact, damage, deflect, touches } from '../js/collisions.js';
+import { bays, parked, pumps, rampLimits, serviceContact } from '../js/services.js';
 import { period, paved, pullOff, rightEdge, dividerWidth, routeAt, tunnelAt } from '../js/road.js';
 import { cars } from '../js/cars.js';
 import { config, career, prefs, categories, routes, bank, buyCar, upgrade, cost } from '../js/career.js';
@@ -44,15 +45,15 @@ for (const [map, route] of routes.entries()) {
       const bay = pullOff(center);
       assert.ok(bay.active);
       assert.equal(bay.type, i % 2 ? 'parking' : 'gas');
-      assert.equal(rightEdge(center), bay.type === 'gas' ? 25 : 18);
-      assert.equal(dividerWidth(center), bay.type === 'gas' ? 5 : 0);
+      assert.equal(rightEdge(center), bay.type === 'gas' ? 25 : 42);
+      assert.equal(dividerWidth(center), 5);
       assert.equal(dividerWidth(center - 144), 0);
       assert.equal(dividerWidth(center + 144), 0);
       assert.equal(rightEdge(center - 216), paved);
       assert.equal(rightEdge(center + 216), paved);
       for (let s = center - 216; s <= center + 216; s++) {
         assert.equal(tunnelAt(s), 0);
-        assert.ok(Math.abs(rightEdge(s + 1) - rightEdge(s)) < (bay.type === 'gas' ? 0.27 : 0.11));
+        assert.ok(Math.abs(rightEdge(s + 1) - rightEdge(s)) < (bay.type === 'gas' ? 0.27 : 0.67));
         if (dividerWidth(s)) assert.ok(rightEdge(s) - paved - dividerWidth(s) >= 4.99);
         assert.equal(rightEdge(s), rightEdge(s + period));
       }
@@ -100,4 +101,31 @@ test('two starters and five independent upgrade categories for each of eighteen 
     assert.ok(tuned.hp > c.hp && tuned.nm > c.nm && tuned.limit > c.limit);
     assert.ok(tuned.mass < c.mass && tuned.durability > 1 && tuned.mu > c.mu);
   }
+});
+
+test('service lanes, cross aisles and open bays remain clear in both travel directions', () => {
+  for (const { x, z } of bays) {
+    const car = { x, s: z, psi: Math.PI / 2, dx: 0, ds: 0 };
+    serviceContact(car, z, 1, 2.5, parked);
+    assert.equal(car.x !== x || car.s !== z, parked.some(v => v.x === x && v.z === z));
+  }
+  for (const psi of [0, Math.PI]) {
+    for (const center of [1872, 4032]) {
+      for (let d = -144; d <= 144; d++) {
+        const { left, right } = rampLimits({ s: center + d, psi }, 1, 2.5, true);
+        const x = paved + dividerWidth(center + d) + 2.35;
+        assert.ok(left < x && x < right);
+      }
+    }
+    for (const x of [16.2, 23]) {
+      for (let z = -46; z <= 46; z++) {
+        const car = { x, s: z, psi };
+        serviceContact(car, z, 1, 2.5, pumps);
+        assert.deepEqual([car.x, car.s], [x, z]);
+      }
+    }
+  }
+  const cross = { x: 19.6, s: 0, psi: Math.PI / 2 };
+  serviceContact(cross, 0, 1, 2.5, pumps);
+  assert.deepEqual([cross.x, cross.s], [19.6, 0]);
 });
