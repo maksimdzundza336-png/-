@@ -3,7 +3,7 @@ import { cars, colors, rims, calipers, tints, finishes } from './cars.js';
 
 export const routes = ['Shutoko Wangan', 'Autobahn A9', 'Pacific Coast Highway'];
 export const tcModes = ['TC On', 'TC Sport', 'TC Off'];
-export const qualities = ['Ultra', 'High', 'Performance'];
+export const qualities = ['Ultra', 'High', 'Medium', 'Low'];
 export const categories = [
   ['Engine / ECU', 'Power, top speed and exhaust crackle'],
   ['Turbo / induction', 'Midrange torque and faster spool'],

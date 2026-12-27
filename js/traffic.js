@@ -67,8 +67,8 @@ import {
 
 const maxTraffic = 100;
 const fleetCapacity = maxTraffic + Math.max(parked.length, gasParked.length);
-const drawDistance = [492, 377, 223],
-  detailDistance = [62, 44, 27];
+const drawDistance = [492, 377, 295, 223],
+  detailDistance = [62, 44, 34, 27];
 const lampHeight = [0.727, 0.846, 0.765, 1.03, 0.845, 0.631];
 const projectorHeight = [0.616, 0.733, 0.644, 0.841, 0.867, 0.543];
 /* ── NEARBY ── */
@@ -857,8 +857,15 @@ function trafficGeometry(index, low = false) {
       b.uv[2 * k] = k % 4 === 1 || k % 4 === 2 ? 1 : 0;
       b.uv[k * 2 + 1] = k % 4 >= 2 ? 1 : 0;
     }
-  const geo = new T.InstancedBufferGeometry();
-  geo.copy(geometry(b.pos, b.idx, b.uv));
+  // Keep both LODs on the same two shared materials, independent of fleet size.
+  const trim = [], body = [];
+  for (let i = 0; i < b.idx.length; i += 3) {
+    const indices = b.id[b.idx[i]] === 0 ? body : trim;
+    indices.push(b.idx[i], b.idx[i + 1], b.idx[i + 2]);
+  }
+  const geo = geometry(b.pos, trim.concat(body), b.uv);
+  geo.addGroup(0, trim.length, 0);
+  geo.addGroup(trim.length, body.length, 1);
   geo.setAttribute('axle', new T.Float32BufferAttribute(new Float32Array(b.pos.length), 3));
   geo.setAttribute('tint', new T.Float32BufferAttribute(b.tint, 3));
   geo.setAttribute('modeId', new T.Float32BufferAttribute(b.id, 1));
@@ -878,9 +885,9 @@ const patrolPaint = ` if(patrol>.5){
  }
 `;
 
-// One extra instanced draw for nearby body panels. Wheels, glass and signals
-// retain the animation shader. Distant and economy LODs use a single draw.
-function closePaint(mt) {
+// One extra instanced draw per active model for body panels. Wheels, glass and signals
+// retain the animation shader.
+function fleetPaint(mt) {
   const paint = paintMaterial(0xffffff), finish = paint.onBeforeCompile;
   paint.userData.wet = mt.uniforms.wetness;
   paint.onBeforeCompile = (s) => {
@@ -1000,7 +1007,7 @@ function trafficMaterial(R) {
  if(kind>.5)c=li*vec3(.005,.014,.022)+reflections*vec3(.69,.91,1.04)*(.92+1.1*fresnel);
  if(kind>1.5)c=shade*li*.544;
  c*=ambientOcclusion;
- if(kind>3.5)c=vec3(2.38,.021,.009)*(1.+2.41*status.x);
+ if(kind>3.5)c=vec3(2.68,.021,.009)*(1.+3.42*status.x);
  if(kind>4.5)c=vec3(.11,.002,.003)+vec3(7.1,.19,.042)*status.x;
  if(kind>5.5)c=vec3(5.3,6.42,8.4);
  if(kind>6.5)c=vec3(1.,.328,.019)*mix(.079,5.718,kind<7.5?status.y:status.z);
@@ -1084,19 +1091,21 @@ export function makeFlow() {
   const set = world,
     root = group(set.root),
     mt = trafficMaterial(set.R),
-    close = [mt, closePaint(mt)];
+    materials = [mt, fleetPaint(mt)];
   const layers = range(12, (i) => {
     let geo = i < 6 ? trafficGeometry(i, true) : nearbyGeometry(i - 6);
     const tint = new T.InstancedBufferAttribute(new Float32Array(fleetCapacity * 4), 4).setUsage(T.DynamicDrawUsage);
     const state = tint.clone();
     geo.setAttribute('bodyColor', tint);
     geo.setAttribute('state', state);
-    const mesh = new T.InstancedMesh(geo, mt, fleetCapacity);
+    const mesh = new T.InstancedMesh(geo, materials, fleetCapacity);
+    mesh.castShadow = i >= 6;
+    mesh.receiveShadow = i >= 6;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.frustumCulled = false;
     root.add(mesh);
     mesh.count = 0;
-    return { tint, state, mesh, detailed: i >= 6 ? close : null };
+    return { tint, state, mesh };
   });
   const colors = [0x151c29, 0x17433f, 0xabb9c3, 0x555e70, 0xaa1825, 0x194b89, 0xad7450, 0xeae9e3, 0x929da6].map((k) =>
     C(k),
@@ -1184,13 +1193,12 @@ export function updateFleet(reverseView) {
         let intensity = flash ? 0.78 : seeingBack ? (b.brake > 0 ? 0.78 : 0.395) : 0.83;
         const glow = intensity * (1 - dusk * 0.48) * (1 + wetness * 0.16);
         rear.add(v.x, v.y, v.z, col, glow, radius, radius * 0.58);
-        if (abs(gap) < 90 && prefs.quality !== 2) rear.add(v.x, v.y, v.z, col, glow * 0.41, radius * 1.57, radius * 0.106);
+        if (abs(gap) < 90 && prefs.quality < 2) rear.add(v.x, v.y, v.z, col, glow * 0.41, radius * 1.57, radius * 0.106);
       }
     }
   }
   for (const k of layers) {
     k.mesh.visible = k.mesh.count > 0;
-    if (k.detailed) k.mesh.material = prefs.quality === 2 ? k.detailed[0] : k.detailed;
     k.mesh.instanceMatrix.needsUpdate = k.tint.needsUpdate = k.state.needsUpdate = true;
   }
   shadows.visible = shadows.count > 0;

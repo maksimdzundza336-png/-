@@ -968,8 +968,8 @@ export const tints = [
 ];
 export const finishes = ['Metallic', 'Satin', 'Pearl', 'Gloss'];
 const coatings = [
-  { metalness: 0.71, roughness: 0.225, clearcoat: 0.97, clearcoatRoughness: 0.064, envMapIntensity: 1.43 },
-  { metalness: 0.62, roughness: 0.44, clearcoat: 0.51, clearcoatRoughness: 0.265, envMapIntensity: 1.19 },
+  { metalness: 0.71, roughness: 0.192, clearcoat: 1, clearcoatRoughness: 0.064, envMapIntensity: 1.43 },
+  { metalness: 0.62, roughness: 0.44, clearcoat: 1, clearcoatRoughness: 0.22, envMapIntensity: 1.19 },
   { metalness: 0.48, roughness: 0.221, clearcoat: 1, clearcoatRoughness: 0.084, envMapIntensity: 1.63 },
   { metalness: 0.285, roughness: 0.147, clearcoat: 1, clearcoatRoughness: 0.043, envMapIntensity: 1.48 },
 ];
@@ -1062,7 +1062,7 @@ function carMaterials(c) {
     cf,
     trim: std(0x101217, 0.27, 0.58),
     void: lit(0x050609),
-    rubber: std(0x14171b, 0.73, 0.03),
+    rubber: std(0x101216, 0.84, 0.01),
     piano: plastic(0x080b10, 0.17, 0.65, 1.35),
     chrome: std(0xc5cbd1, 0.185, 0.94, { envMapIntensity: 1.7 }),
     steel: std(0x7a838a, 0.3, 0.88),
@@ -1077,7 +1077,7 @@ function carMaterials(c) {
       ior: 1.52,
       clearcoat: 0.91,
       clearcoatRoughness: 0.045,
-      envMapIntensity: 0.94,
+      envMapIntensity: 1.21,
       transparent: true,
       opacity: 0.77,
       side: T.FrontSide,
@@ -3676,7 +3676,15 @@ function wheelAssembly(c, m) {
     section = c.style === 2 ? 0.154 : 0.142;
   const fixed = group(),
     spin = group();
-  const tread = std(0xffffff, 0.68, 0.01, { map: tireMap() });
+  const brushed = cached('brushed', () => makeTex(256, 256, (p, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const level = Math.round(217 + 21 * sin(2.47 * y) + 16 * cos(0.79 * y));
+      p.fillStyle = 'rgb(' + level + ',' + level + ',' + level + ')';
+      p.fillRect(0, y, w, 1);
+    }
+  }, false, true));
+  m.alloy.roughnessMap = brushed;
+  const tread = std(0xffffff, 0.71, 0.01, { map: tireMap(), bumpMap: tireMap(), bumpScale: 0.0012 });
   const tireProfile = [
     [0.25, -0.127],
     [0.277, -0.145],
@@ -3741,7 +3749,7 @@ function wheelAssembly(c, m) {
   hoop(spin, m.rubber, 0, 0, 0.149, 0.273, 0.004, 'z', 52);
   hoop(spin, m.steel, 0, 0, 0.147, 0.248, 0.003, 'z', 56);
   cyl(spin, m.void, 0, 0, -0.037, 0.25, 0.178, 'z', 48);
-  const rotor = std(0x9da0a2, 0.32, 0.8, { emissive: 0xff3207, emissiveIntensity: 0 });
+  const rotor = std(0x9da0a2, 0.36, 0.8, { roughnessMap: brushed, emissive: 0xff3207, emissiveIntensity: 0 });
   cyl(spin, rotor, 0, 0, 0.064, 0.212, 0.031, 'z', 48);
   cyl(spin, m.steel, 0, 0, 0.084, 0.113, 0.023, 'z', 32);
   hoop(spin, m.trim, 0, 0, 0.082, 0.118, 0.005, 'z', 36);
@@ -3955,6 +3963,25 @@ export function buildCar(c, appearance) {
       hubRoot.add(copy, tire);
       wheels.push({ hub: hubRoot, copy, tire, spin: copy.children[1], s, front: ax === G.front });
     }
+  // Feather the lamp shafts at both ends. Depth testing clips them at the road.
+  const shafts = group(body);
+  const scatter = shader(vWorld, `
+    varying vec2 tx;
+    uniform float power;
+    uniform vec3 tint;
+    void main(){
+      float falloff=smoothstep(0.,.035,tx.y)*pow(1.-tx.y,2.4);
+      gl_FragColor=vec4(tint,falloff*power);
+    }`, { power: 0, tint: C(yellowLights(c) ? 0xffd571 : 0xc5e3ff) },
+    { transparent: true, depthWrite: false, side: T.BackSide, blending: T.AdditiveBlending });
+  for (const side of [-1, 1]) {
+    const [x, y, z] = pods.find(p => p[0] * side > 0) || [side * G.w * 0.68, 0.65, -G.l];
+    surface(shafts, scatter, 20, 1, (u, v) => [
+      x + cos(u * TAU) * (0.085 + 1.85 * v),
+      y - v * 0.56 + sin(u * TAU) * (0.045 + 0.51 * v),
+      z - 0.09 - 14 * v,
+    ]);
+  }
   const glows = pods.map((pt) => halo(body, ...pt, 0.86, 0.41, yellowLights(c) ? 0xffc238 : 0xc9e5ff, 0.26));
   const rearY = van ? 1.135 : c.electric ? 0.91 : G.top(G.l) - 0.191;
   const rears = [-1, 1].map((s) =>
@@ -3992,8 +4019,8 @@ export function buildCar(c, appearance) {
     0.009,
   );
   function signals(braking, blink, beam, heat, flame, wet, time, garage = false) {
-    m.tail.color.copy(C(0xff0819, braking ? 9 : 3.7));
-    m.brake.color.copy(C(0xff1423, braking ? 6.8 : 0.15));
+    m.tail.color.copy(C(0xff0819, braking ? 12 : 3.3));
+    m.brake.color.copy(C(0xff1423, braking ? 10.2 : 0.15));
     m.beam.color.copy(C(0xe0f3ff, beam ? 17 : garage ? 1.55 : 4.6));
     const on = blink && time % 0.736 < 0.37;
     for (let j = 0; j < 2; j++) {
@@ -4029,6 +4056,8 @@ export function buildCar(c, appearance) {
     rotor,
     pods,
     pipes,
+    shafts,
+    scatter,
     glows,
     rears,
     signals,
