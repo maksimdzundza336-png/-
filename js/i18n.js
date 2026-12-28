@@ -72,7 +72,7 @@ const uk = {
   'Sync Now':'Синхронізувати','Cloud Synced':'Синхронізовано','Sync pending':'Очікує синхронізації','Total distance':'Загальний пробіг',
   'Use 3–20 letters A–Z, digits or underscores.':'Введіть 3–20 латинських літер, цифр або знаків підкреслення.',
   'Password must be at least 6 characters.':'Пароль має містити щонайменше 6 символів.',
-  'Username already taken.':'Це ім’я вже зайнято.','Incorrect username or password.':'Неправильне ім’я або пароль.',
+  'This username is already taken. Use Log In instead.':'Цей нікнейм уже зайнятий. Натисніть «Увійти».','Incorrect username or password.':'Неправильне ім’я або пароль.',
   'No internet connection. Try again.':'Немає з’єднання з інтернетом. Спробуйте ще раз.',
   'Email confirmation must be disabled for username accounts.':'Для входу за іменем вимкніть підтвердження пошти в Supabase.',
   'Too many attempts. Try again later.':'Забагато спроб. Повторіть пізніше.',

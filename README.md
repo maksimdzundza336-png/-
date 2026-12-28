@@ -38,4 +38,6 @@ With Node.js 22.7 or later, run `node --test tests/*.mjs` for the collision, rou
 
 Use **EN / UA** in the garage or Settings. Guest progress stays in this browser. Creating an account copies the guest garage, upgrades, preferences, best score and cumulative stats. Logging out restores the guest profile. Active driving checkpoints remain local.
 
-For the dedicated Supabase project, run [supabase.sql](supabase.sql) in the SQL editor and verify that no other policies allow access to another player's saves. Enable email/password sign-up and disable **Confirm email**. Usernames map to synthetic addresses, so email verification and password reset by email are unavailable. Only the publishable key belongs in the browser.
+Before deploying, run [supabase.sql](supabase.sql) in the dedicated project's Supabase SQL editor, including on existing installations. It adds `updated_at` and the `username_exists` check used by **Sign Up**. If existing names collide after trimming and lowercasing, the migration rolls back. Resolve those names before running it again.
+
+Verify that no other policies allow access to another player's saves. Enable email/password sign-up and disable **Confirm email**. Usernames map to synthetic addresses, so email verification and password reset by email are unavailable. Only the publishable key belongs in the browser.

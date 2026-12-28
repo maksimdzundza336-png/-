@@ -216,11 +216,14 @@
       <div class="overline">NO HESI / SHUTOKO SPEC</div>
       <h2 id="accountTitle">Account</h2>
       <form id="credentials">
+        <div id="accountModes" role="group" aria-labelledby="accountTitle">
+          <button type="button" id="login" aria-pressed="true">Log In</button>
+          <button type="button" id="signup" aria-pressed="false">Sign Up</button>
+        </div>
         <label><span>Username</span><input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" /></label>
         <label><span>Password</span><input id="password" type="password" autocomplete="current-password" /></label>
         <div class="accountActions">
-          <button class="action" id="login">Log In</button>
-          <button class="glass" id="signup">Sign Up</button>
+          <button type="submit" class="action" id="accountSubmit">Log In</button>
         </div>
       </form>
       <div id="profile" hidden>

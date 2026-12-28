@@ -38,7 +38,7 @@ test('language changes preserve original names and localize errors', () => {
   assert.equal(t('M340i'), 'M340i');
   assert.equal(t('Paint'), 'Колір');
   assert.equal(t('Incorrect username or password.'), 'Неправильне ім’я або пароль.');
-  assert.equal(t('Username already taken.'), 'Це ім’я вже зайнято.');
+  assert.equal(t('This username is already taken. Use Log In instead.'), 'Цей нікнейм уже зайнятий. Натисніть «Увійти».');
   setLanguage('en');
   assert.equal(t('Paint'), 'Paint');
 });

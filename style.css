@@ -2030,6 +2030,21 @@ kbd {
 #accountDialog::backdrop { background: #03070dc9; backdrop-filter: blur(8px); }
 #closeAccount { float: right; font-size: 22px; }
 #accountTitle { margin: 6px 0 18px; font-size: 26px; }
+#accountModes {
+  display: flex;
+  padding: 3px;
+  background: #070d15;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#accountModes button {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 7px;
+  color: #b5bfcd;
+  font: 700 14px Inter, Arial, sans-serif;
+}
+#accountModes [aria-pressed="true"] { background: #263344; color: var(--y); }
 #credentials label { display: block; margin-block: 12px; color: #c6d1df; font-size: 13px; }
 #credentials input {
   display: block; width: 100%; margin-top: 5px; padding: 11px;
@@ -2038,7 +2053,7 @@ kbd {
 }
 #credentials input:focus { outline: 1px solid var(--y); }
 .accountActions { display: flex; gap: 10px; margin-top: 20px; }
-.accountActions button { flex: 1; font: 700 14px Inter; min-height: 42px; }
+.accountActions button { flex: 1; font: 700 14px Inter, Arial, sans-serif; min-height: 42px; }
 #cloudStatus { min-height: 1.4em; margin-top: 12px; color: #80e9ca; font-size: 13px; }
 #cloudStatus.warning { color: #ffbc83; }
 :lang(uk) .tabs { letter-spacing: 0; }
