@@ -1,3 +1,5 @@
+import { bindCopy, language, setLanguage, t } from './i18n.js';
+import { setupAccount } from './account.js';
 import { weather, climates } from './weather.js';
 import { $, $$, abs, clamp, max, mod, read, round } from './core.js';
 import { cars, colors, calipers, tints, rims, finishes, applyFinish } from './cars.js';
@@ -25,6 +27,7 @@ import {
   run,
   mode,
   changeModel,
+  refreshProfile,
   invalidate,
   resetResolution,
   changeTraffic,
@@ -96,7 +99,7 @@ let overlay = '',
 const entered = (k) => /^Enter|NumpadEnter$/.test(k);
 function updateAudioButton() {
   setIcon('audioButton', prefs.mute || prefs.volume === 0 ? 'mute' : 'sound');
-  $('audioButton').title = prefs.mute ? 'Unmute' : 'Mute';
+  $('audioButton').title = t(prefs.mute ? 'Unmute' : 'Mute');
 }
 
 const paintOptions = { paints: colors, rims, calipers, tints };
@@ -106,14 +109,14 @@ function renderPaint() {
     index = prefs[paintKey][prefs.car];
   for (const [id, key] of Object.entries(tabNames)) $(id).ariaPressed = key === paintKey;
   $('finish').hidden = paintKey !== 'paints';
-  $('finish').textContent = finishes[prefs.finishes[prefs.car]] + ' ›';
+  $('finish').textContent = t(finishes[prefs.finishes[prefs.car]]) + ' ›';
   $('swatches').replaceChildren();
   options.forEach(([title, col], id) => {
     const b = document.createElement('button');
     b.className = 'swatch';
     b.style.setProperty('--sw', '#' + col.toString(16).padStart(6, '0'));
-    b.title = title;
-    b.setAttribute('aria-label', title);
+    b.title = t(title);
+    b.setAttribute('aria-label', t(title));
     b.ariaPressed = id === index;
 
     b.onclick = () => {
@@ -123,11 +126,11 @@ function renderPaint() {
       renderPaint();
       persist();
     };
-    b.onpointerenter = () => ($('paintName').textContent = title);
-    b.onpointerleave = () => ($('paintName').textContent = options[index][0]);
+    b.onpointerenter = () => ($('paintName').textContent = t(title));
+    b.onpointerleave = () => ($('paintName').textContent = t(options[index][0]));
     $('swatches').append(b);
   });
-  $('paintName').textContent = options[index][0];
+  $('paintName').textContent = t(options[index][0]);
 }
 function showVehicle(instant = false) {
   const c = config(),
@@ -147,11 +150,11 @@ function showVehicle(instant = false) {
   $('name').className = c.name.length > 9 ? 'long' : c.name.length >= 6 ? 'mid' : '';
   $('balance').textContent = money(career.cash);
   const owned = career.owned[i];
-  const action = owned ? 'Start run' : 'Buy ' + money(c.price);
+  const action = owned ? t('Start run') : t('Buy') + ' ' + money(c.price);
   $('drive').querySelector('span').textContent = action;
   $('drive').title = action + ' (Enter)';
   $('drive').classList.toggle('locked', !owned);
-  $('engineName').textContent = c.engine;
+  $('engineName').textContent = c.engine.replace(/Naturally Aspirated|Supercharged|Diesel|Dual Motor Electric/g, t);
   $('power').textContent = c.hp;
   $('torque').textContent = c.nm;
   $('driveType').textContent = c.drive;
@@ -189,7 +192,7 @@ function selectCar(i) {
 }
 function refreshConditions() {
   $('routeText').textContent = routes[prefs.map];
-  $('weatherText').textContent = weather[prefs.weather].short;
+  $('weatherText').textContent = t(weather[prefs.weather].short);
   setIcon('setup', weather[prefs.weather].icon);
   $('densityText').textContent = prefs.density + '%';
   $('auto').ariaPressed = prefs.auto;
@@ -205,14 +208,34 @@ function setPhoto(active) {
   invalidate();
   viewing.photo = active;
   $('garage').classList.toggle('photo', active);
-  $('inspect').title = active ? 'Exit photo mode (Esc)' : 'Photo mode';
+  $('inspect').title = t(active ? 'Exit photo mode (Esc)' : 'Photo mode');
   setIcon('inspect', active ? 'shrink' : 'expand');
   if (!active) {
     viewing.zAim = 1;
     viewing.yAim = 1.455;
   }
 }
+function configureLanguage(button) {
+  button.innerHTML = '<span>EN</span> / <span>UA</span>';
+  button.dataset.lang = language();
+  button.title = t('Language') + ' · ' + (language() === 'uk' ? 'UA' : 'EN');
+  button.onclick = () => {
+    setLanguage(language() === 'uk' ? 'en' : 'uk');
+    translateUI();
+    if (overlay === 'settings') openPanel('settings', true);
+  };
+}
+let applyCopy;
+function translateUI() {
+  document.documentElement.lang = language();
+  applyCopy();
+  configureLanguage($('quickLanguage'));
+  updateAudioButton();
+  showVehicle(true);
+}
 function setupGarageUI() {
+  applyCopy = bindCopy(document.body);
+  setupAccount(() => { refreshProfile(); translateUI(); });
   paintIcons();
   for (const c of cars) {
     const tile = document.createElement('button');
@@ -225,7 +248,7 @@ function setupGarageUI() {
     tile.onclick = () => selectCar(c.id);
     $('fleet').append(tile);
   }
-  showVehicle(true);
+  translateUI();
 
   for (const [id, key] of Object.entries(tabNames))
     $(id).onclick = () => {
@@ -340,7 +363,7 @@ const panelHistory = [];
 function rowHTML(key) {
   const [text, names, iconName] = settingLabels[key];
   const widget = names
-    ? `<div class="stepper" data-key="${key}"><button aria-label="Previous ${text}" data-step="-1">${icon('left')}</button><button id="set-${key}" data-step="1">${names[Number(prefs[key])]}</button><button aria-label="Next ${text}" data-step="1">${icon('right')}</button></div>`
+    ? `<div class="stepper" data-key="${key}"><button aria-label="${t('Previous')} ${t(text)}" data-step="-1">${icon('left')}</button><button id="set-${key}" data-step="1">${names[Number(prefs[key])]}</button><button aria-label="${t('Next')} ${t(text)}" data-step="1">${icon('right')}</button></div>`
     : `<button data-toggle="${key}" class="toggle" aria-label="${text}" aria-pressed="${prefs[key]}">${prefs[key] ? 'On' : 'Off'}</button>`;
   return `<div class="row"><label><i data-icon="${iconName}"></i>${text}</label>${widget}</div>`;
 }
@@ -405,11 +428,11 @@ function openPanel(id, back = false) {
     body =
       '<div class="summary">' +
       c.hp +
-      ' hp <span>·</span> ' +
+      ' ' + t('HP') + ' <span>·</span> ' +
       c.nm +
-      ' Nm <span>·</span> ' +
+      ' ' + t('Nm') + ' <span>·</span> ' +
       c.mass +
-      ' kg <span>·</span> ' +
+      ' ' + t('kg') + ' <span>·</span> ' +
       c.drive +
       '</div>';
     if (!owned) {
@@ -425,10 +448,10 @@ function openPanel(id, back = false) {
       body +=
         '<p class="note">' +
         (short > 0
-          ? 'Earn ' + money(short) + ' more to unlock this car.'
-          : 'Balance after purchase  ' + money(-short) + '.') +
-        ' Earn $1 per 10 points. Your cash is banked at the end of each run and at service stops.</p>';
-      feet = actionBtn('doneBtn', 'Back') + actionBtn('buy', 'Buy ' + money(c.price), true);
+          ? t('Earn') + ' ' + money(short) + ' ' + t('more to unlock this car.')
+          : t('Balance after purchase') + ' ' + money(-short) + '.') +
+        ' ' + t('Earn $1 per 10 points. Your cash is banked at the end of each run and at service stops.') + '</p>';
+      feet = actionBtn('doneBtn', 'Back') + actionBtn('buy', t('Buy') + ' ' + money(c.price), true);
     } else {
       body += categories
         .map(([title, desc], i) => {
@@ -441,9 +464,9 @@ function openPanel(id, back = false) {
             title +
             '</strong><small>' +
             desc +
-            '</small><div class="pips" aria-label="Tier ' +
+            '</small><div class="pips" aria-label="' + t('Tier') + ' ' +
             tier +
-            ' of 5">' +
+            ' ' + t('of') + ' 5">' +
             Array.from({ length: 5 }, (_, j) => '<i class="' + (j < tier ? 'fitted' : '') + '"></i>').join('') +
             '</div></div><button class="glass" data-upgrade="' +
             i +
@@ -460,6 +483,7 @@ function openPanel(id, back = false) {
     }
   } else if (id === 'settings') {
     body =
+      '<div class="row"><label>Language</label><button id="settingsLanguage" class="glass language"></button></div>' +
       ['quality', 'dynamic', 'touch', 'driverSide'].map(rowHTML).join('') +
       rangeHTML('shake', 'Camera shake') +
       rangeHTML('volume', 'Volume') +
@@ -490,18 +514,18 @@ function openPanel(id, back = false) {
     const stats = [
       ['Score', formatScore(run.score)],
       ['Personal best', formatScore(max(read('best', 0), run.score))],
-      ['Top speed', round(run.top) + ' km/h'],
-      ['Distance', (run.dist / 1000).toFixed(2) + ' km'],
+      ['Top speed', round(run.top) + ' ' + t('km/h')],
+      ['Distance', (run.dist / 1000).toFixed(2) + ' ' + t('km')],
       ['Best combo', run.maxCombo.toFixed(1) + '×'],
       ['Clean passes', run.passes],
     ];
     body = '<div class="runStats">' + stats.map(([s, v]) => '<div>' + s + '<b>' + v + '</b></div>').join('') + '</div>';
     body +=
       '<div class="summary">' +
-      (result ? 'Banked' : 'Run cash') +
+      t(result ? 'Banked' : 'Run cash') +
       ' ' +
       money(earnings(run)) +
-      ' <span>·</span> Balance ' +
+      ' <span>·</span> ' + t('Balance') + ' ' +
       money(career.cash) +
       '</div>';
     if (!result) body += rowHTML('weather') + rowHTML('driverSide') + rowHTML('brakePower') + trafficSettings();
@@ -520,6 +544,8 @@ function openPanel(id, back = false) {
   p.innerHTML = body;
   f.innerHTML = feet;
   paintIcons(p);
+  bindCopy($('dialog'))();
+  if ($('settingsLanguage')) configureLanguage($('settingsLanguage'));
   p.scrollTop = 0;
   if ($('buy')) {
     $('buy').disabled = career.cash < config().price;
@@ -545,7 +571,7 @@ function openPanel(id, back = false) {
         values = settingLabels[k][1];
       const next = mod(Number(prefs[k]) + Number(el.dataset.step), values.length);
       prefs[k] = k === 'twoWay' ? Boolean(next) : next;
-      $('set-' + k).textContent = values[Number(prefs[k])];
+      $('set-' + k).textContent = t(values[Number(prefs[k])]);
       settingsChanged(k);
     };
   for (const el of $$('[data-toggle]'))
@@ -553,7 +579,7 @@ function openPanel(id, back = false) {
       const k = el.dataset.toggle;
       prefs[k] = !prefs[k];
       el.ariaPressed = prefs[k];
-      el.textContent = prefs[k] ? 'On' : 'Off';
+      el.textContent = t(prefs[k] ? 'On' : 'Off');
       settingsChanged(k);
     };
   for (const el of $$('[data-range]'))

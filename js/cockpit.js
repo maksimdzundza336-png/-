@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { weather } from './weather.js';
 import {
   D2R,
@@ -146,23 +147,23 @@ function drawInstruments(tex) {
   textCenter(ctx, p.gear < 0 ? 'R' : p.gear + 1, 343, 206, 117, 'Barlow', n > 0.948 ? red : warm);
   textCenter(ctx, p.gear < 0 ? '' : prefs.manual ? 'M' : 'D', 269, 221, 36, 'Meter', dim);
   textCenter(ctx, round(p.u * 3.6), 548, 202, 122, 'Meter', white);
-  textCenter(ctx, 'KM/H', 686, 226, 26, 'Meter', dim);
-  textCenter(ctx, round(p.rpm) + '  RPM', 441, 274, 29, 'Meter', white);
-  textCenter(ctx, c.boost ? p.boost.toFixed(1) + ' BAR' : 'OIL  94°', 188, 189, 26, 'Meter', dim);
+  textCenter(ctx, t('KM/H'), 686, 226, 26, 'Meter', dim);
+  textCenter(ctx, round(p.rpm) + '  ' + t('RPM'), 441, 274, 29, 'Meter', white);
+  textCenter(ctx, c.boost ? p.boost.toFixed(1) + ' ' + t('BAR') : t('OIL') + '  94°', 188, 189, 26, 'Meter', dim);
   for (let i = 0; i < 10; i++) {
     ctx.fillStyle = i / 10 < (c.boost ? p.spool : p.throttle) ? '#84cfff' : '#2d3c4e';
     ctx.fillRect(145 + 10 * i, 214, 8, 12);
   }
   textCenter(
     ctx,
-    p.tc ? 'TC' : tcModes[prefs.tc].toUpperCase(),
+    p.tc ? 'TC' : t(tcModes[prefs.tc]).toUpperCase(),
     760,
     163,
     25,
     'Meter',
     p.tc || prefs.tc === 2 ? warm : dim,
   );
-  if (p.hi) textCenter(ctx, 'BEAM', 767, 200, 22, 'Meter', '#43aaff');
+  if (p.hi) textCenter(ctx, t('BEAM'), 767, 200, 22, 'Meter', '#43aaff');
   if (p.abs) textCenter(ctx, 'ABS', 762, 242, 29, 'Meter', warm);
   if (p.blink && mod(raceTime * 1.8, 1) < 0.48)
     for (let s of [-1, 1]) {
@@ -232,8 +233,8 @@ function navTexBase() {
     false,
   );
 }
-function drawNavigation(t, base) {
-  const a = t.image.getContext('2d');
+function drawNavigation(texture, base) {
+  const a = texture.image.getContext('2d');
   a.drawImage(base.image, 0, 0);
   const center = car.path,
     route = [];
@@ -285,8 +286,8 @@ function drawNavigation(t, base) {
     30,
     'Meter',
   );
-  textCenter(a, (run.dist / 1000).toFixed(2) + ' KM', 594, 91, 34, 'Meter', '#f1f7fe');
-  t.needsUpdate = true;
+  textCenter(a, (run.dist / 1000).toFixed(2) + ' ' + t('km').toUpperCase(), 594, 91, 34, 'Meter', '#f1f7fe');
+  texture.needsUpdate = true;
 }
 // The centre display stays readable when the seat moves across the car.
 function electricDash(root, m) {
@@ -308,7 +309,7 @@ function drawTablet(screen, nav) {
   ctx.drawImage(nav.image, 245, 0, 555, 385);
   textCenter(ctx, 'T E S L A', 122, 47, 24, 'Inter', '#9fb4ca');
   textCenter(ctx, round(car.u * 3.6), 122, 151, 110, 'Inter', '#f7fbff');
-  textCenter(ctx, 'KM/H', 122, 224, 23, 'Inter', '#b9cada');
+  textCenter(ctx, t('KM/H'), 122, 224, 23, 'Inter', '#b9cada');
   textCenter(ctx, car.gear < 0 ? 'R' : 'D', 122, 309, 58, 'Inter', '#71c5ff');
   const regen = car.throttle < 0.02 && car.u > 1;
   ctx.fillStyle = '#253444';
@@ -316,7 +317,7 @@ function drawTablet(screen, nav) {
   ctx.fillStyle = regen ? '#6ee1ba' : '#6fbfff';
   ctx.fillRect(245, 385, regen ? -225 * ease(1, 20, car.u) : 555 * car.throttle, 8);
   textCenter(ctx, 'MODEL  3', 122, 429, 24, 'Inter', '#d1deeb');
-  textCenter(ctx, regen ? 'REGEN' : 'DUAL MOTOR', 517, 429, 24, 'Inter', regen ? '#6ee1ba' : '#adc7e4');
+  textCenter(ctx, t(regen ? 'REGEN' : 'DUAL MOTOR'), 517, 429, 24, 'Inter', regen ? '#6ee1ba' : '#adc7e4');
   screen.needsUpdate = true;
 }
 function makeColumn(parent, m) {

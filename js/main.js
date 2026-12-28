@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { weather, climates } from './weather.js';
 import { makeGarage } from './garage.js';
 import { makeRain, spraySparks, updateMist } from './effects.js';
@@ -44,7 +45,7 @@ import {
   uniforms,
 } from './core.js';
 import { cars, buildCar, applyFinish } from './cars.js';
-import { prefs, config, tcModes, career, bank } from './career.js';
+import { prefs, config, tcModes, career, bank, recordTrip } from './career.js';
 import { DT, pullOff, lanes, rightEdge, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 import { isFuelLane } from './services.js';
 import { surfMaps, toStation, makeSky, makeRoute, updateRoute } from './maps.js';
@@ -600,7 +601,7 @@ function checkBay() {
   if (!bay.active || (gas && !isFuelLane(car.x, bay.offset))) {
     if (bay.offset * car.dir < -50 && run.sign !== bay.id) {
       run.sign = bay.id;
-      showBadge((gas ? 'Fuel • repair & bank' : 'Parking • bank cash') + '   /   Below 43 km/h', 3);
+      showBadge(t(gas ? 'Fuel • repair & bank' : 'Parking • bank cash') + '   /   ' + t('Below 43 km/h'), 3);
     }
     return;
   }
@@ -725,7 +726,7 @@ const rig = {
 function switchCamera(k) {
   if (mode !== 'drive') return;
   activeView = mod(k, 7);
-  showBadge(activeView + 1 + ' / 7   ·   ' + cameras[activeView], 1.72);
+  showBadge(activeView + 1 + ' / 7   ·   ' + t(cameras[activeView]), 1.72);
 }
 function moveModel() {
   const f = routeAt(toStation(car.s)),
@@ -921,6 +922,13 @@ function changeView(dt, snap = false) {
 // Preserve the dynamic world, including upcoming lane changes and the PRNG state,
 // at suspension. No time passes in the simulation while the page is away.
 let bestRun = read('best', 0);
+export function refreshProfile() {
+  bestRun = read('best', 0);
+  syncWeather(1, true);
+  changeModel();
+  resetResolution();
+  audioMix.volume();
+}
 let savingAt = 0,
   accum = 0,
   transition = false,
@@ -952,6 +960,7 @@ function emptyHands() {
 }
 function remember() {
   if (!run || (mode !== 'pause' && mode !== 'drive')) return;
+  recordTrip(run);
   savingAt = raceTime + 2.5;
   const best = floor(run.score);
   if (best > bestRun) {
@@ -1107,17 +1116,17 @@ function startRun(restart = false, saved = null) {
     if (saved) {
       mode = 'pause';
       openPanel('pause');
-      $('panelOver').textContent = 'Run restored  ·  ' + config().short;
+      $('panelOver').textContent = t('Run restored') + '  ·  ' + config().short;
     } else {
       audioMix.focus(true);
       audioMix.tick();
-      showBadge(activeView + 1 + ' / 7   ·   ' + cameras[activeView], 1.43);
+      showBadge(activeView + 1 + ' / 7   ·   ' + t(cameras[activeView]), 1.43);
       remember();
     }
     resetTime();
   };
   if (!world && !saved) {
-    $('loadingText').textContent = 'Joining the expressway';
+    $('loadingText').textContent = t('Joining the expressway');
     $('progress').style.width = '76%';
     $('boot').hidden = false;
     requestAnimationFrame(() =>
@@ -1228,6 +1237,7 @@ function setHands() {
   lookBack = held.has('KeyV');
 }
 function pressKey(e) {
+  if ($('accountDialog').open) return;
   const k = e.code;
   if (transition || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target.tagName === 'INPUT' && k !== 'Escape' && k !== 'KeyP') return;
@@ -1444,11 +1454,11 @@ function bootFailure(error) {
   transition = true;
   console.error(error);
   $('boot').hidden = false;
-  $('loadingText').textContent = 'Unable to load the 3D scene. Check WebGL2 support and hardware acceleration.';
+  $('loadingText').textContent = t('Unable to load the 3D scene. Check WebGL2 support and hardware acceleration.');
 }
 async function stage(text, percent) {
   $('progress').style.width = percent + '%';
-  $('loadingText').textContent = text;
+  $('loadingText').textContent = t(text);
   await new Promise((resolve) => setTimeout(resolve, 18));
 }
 
@@ -1535,7 +1545,7 @@ async function boot() {
     ].map(([font, txt]) => document.fonts.load(font, txt || 'NO HESI')),
   ]);
   initRenderer();
-  await stage('Building ' + config().brand + ' ' + config().name, 47);
+  await stage(t('Building') + ' ' + config().brand + ' ' + config().name, 47);
   setupGarageUI();
   changeModel();
   await stage('Lighting Tokyo Bay', 78);

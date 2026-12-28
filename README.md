@@ -33,3 +33,9 @@ Scrapes cost integrity and break the combo. A direct traffic impact above 110 km
 ## Checks
 
 With Node.js 22.7 or later, run `node --test tests/*.mjs` for the collision, route and economy tests. Node.js is only needed for these tests. Check rendering and audio in a WebGL2 browser. The simulation uses 120 Hz physics and targets 60 rendered frames per second. Graphics quality and adaptive resolution are in **Settings**.
+
+## Language and cloud saves
+
+Use **EN / UA** in the garage or Settings. Guest progress stays in this browser. Creating an account copies the guest garage, upgrades, preferences, best score and cumulative stats. Logging out restores the guest profile. Active driving checkpoints remain local.
+
+For the dedicated Supabase project, run [supabase.sql](supabase.sql) in the SQL editor and verify that no other policies allow access to another player's saves. Enable email/password sign-up and disable **Confirm email**. Usernames map to synthetic addresses, so email verification and password reset by email are unavailable. Only the publishable key belongs in the browser.
