@@ -152,7 +152,8 @@
       </section>
     </div>
     <div id="running" class="cover" hidden="">
-      <canvas id="hud"></canvas>
+      <canvas id="hud" width="512" height="512"></canvas>
+      <canvas id="radar" width="400" height="400"></canvas>
       <div id="driveMenu">
         <button id="pause" class="glass" aria-label="Pause" title="Pause (Esc)"><i data-icon="pause"></i></button>
         <button id="camButton" class="glass" aria-label="Switch camera" title="Cycle camera (C)">
@@ -188,8 +189,8 @@
           <span id="draftTag" hidden="">Slipstream</span>
         </div>
         <div id="callout"></div>
+        <div id="notify" role="status"></div>
       </div>
-      <div id="notify" role="status"></div>
       <div id="touchControls">
         <div class="pads">
           <button data-bind="ArrowLeft" aria-label="Steer left"><i data-icon="left"></i></button>
@@ -204,8 +205,10 @@
           <button data-shift="-1" aria-label="Downshift">−</button>
           <button data-shift="1" aria-label="Upshift">+</button>
         </div>
-        <button data-bind="Space" id="eBrake" aria-label="Handbrake"><i data-icon="handbrake"></i></button>
-        <button data-bind="KeyV" id="rearLook" aria-label="Look behind"><i data-icon="rear"></i></button>
+        <div class="aux">
+          <button data-bind="Space" id="eBrake" aria-label="Handbrake"><i data-icon="handbrake"></i></button>
+          <button data-bind="KeyV" id="rearLook" aria-label="Look behind"><i data-icon="rear"></i></button>
+        </div>
       </div>
     </div>
     <dialog id="accountDialog" aria-labelledby="accountTitle">

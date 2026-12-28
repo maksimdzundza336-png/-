@@ -6,21 +6,18 @@ const url = 'https://navbglsotxkcmfszhbst.supabase.co';
 const key = 'sb_publishable_k6SK7g4NiTOTs4M5z9uGmg_vJ02a2gf';
 const expired = 'Log in again to sync.';
 const offline = 'No internet connection. Try again.';
-let client, loading;
+let loading;
 
-// Guests never need the CDN. A failed download can be retried after reconnecting.
+// Keep the game usable even when the CDN is unreachable.
 async function supabase() {
   if (!navigator.onLine) throw new Error(offline);
-  if (client) return client;
-  if (!loading) loading = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
-    script.onload = resolve;
-    script.onerror = () => { loading = null; reject(new Error(offline)); };
-    document.head.append(script);
-  });
-  await loading;
-  return client ??= window.supabase.createClient(url, key, { auth: { detectSessionInUrl: false } });
+  loading ??= import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm')
+    .then(({ createClient }) => createClient(url, key, { auth: { detectSessionInUrl: false } }))
+    .catch(error => {
+      loading = null;
+      throw error;
+    });
+  return loading;
 }
 
 const snapshot = () => ({ settings: prefs, career, best: read('best', 0), language: language() });
@@ -32,7 +29,7 @@ function message(error) {
   if (error.code === 'email_not_confirmed') return 'Email confirmation must be disabled for username accounts.';
   if (error.status === 401 || error.code === 'PGRST301') return expired;
   if (!navigator.onLine || /fetch|network|internet|load failed/i.test(error.message)) return offline;
-  return 'Cloud unavailable. Try again.';
+  return error.message || String(error);
 }
 
 export function setupAccount(refresh) {
@@ -41,8 +38,10 @@ export function setupAccount(refresh) {
   let busy = false, reauth = false, problem = '';
 
   function failed(error) {
-    problem = message(error);
-    if (owner && problem === expired) reauth = true;
+    console.error('Supabase', error);
+    const hint = message(error);
+    if (owner && hint === expired) reauth = true;
+    problem = error.message && error.message !== hint ? t(hint) + ' — ' + error.message : hint;
   }
 
   function render() {
@@ -71,7 +70,7 @@ export function setupAccount(refresh) {
   async function checkSession(db) {
     const { data, error } = await db.auth.getSession();
     if (error) throw error;
-    if (data.session?.user.id !== owner.id || read('owner', null)?.id !== owner.id) throw { status: 401 };
+    if (data.session?.user.id !== owner.id || read('owner', null)?.id !== owner.id) throw new Error(expired);
   }
   async function write() {
     const db = await supabase();
@@ -84,6 +83,7 @@ export function setupAccount(refresh) {
     if (revision === version) {
       dirty = false;
       save('pending', false);
+      save('unsynced.' + owner.id, null);
     }
     problem = '';
   }
@@ -130,11 +130,11 @@ export function setupAccount(refresh) {
       const credentials = { email: username + '@nohesi.app', password };
       const { data, error } = signup ? await db.auth.signUp(credentials) : await db.auth.signInWithPassword(credentials);
       if (error) throw error;
-      if (signup && data.user?.identities?.length === 0) throw { code: 'user_already_exists' };
-      if (!data.session) throw { code: 'email_not_confirmed' };
+      if (signup && data.user?.identities?.length === 0) throw new Error('Username already taken.');
+      if (!data.session) throw new Error('Email confirmation must be disabled for username accounts.');
       const id = data.user.id;
       if (reauth) {
-        if (id !== owner.id) throw { status: 401 };
+        if (id !== owner.id) throw new Error(expired);
         reauth = false;
         form.reset();
         return sync();
@@ -147,10 +147,11 @@ export function setupAccount(refresh) {
         if (row && (!row.save_data?.career || !row.save_data.settings)) throw new Error('Invalid save');
       }
       save('guest', snapshot());
-      if (row) restore(row.save_data);
+      const pending = read('unsynced.' + id, null);
+      if (pending || row) restore(pending || row.save_data);
       owner = { id, username };
       save('owner', owner);
-      dirty = !row;
+      dirty = !!pending || !row;
       save('pending', dirty);
       form.reset();
       if (dirty) await sync();
@@ -173,13 +174,24 @@ export function setupAccount(refresh) {
   $('accountButton').onclick = () => {
     render();
     dialog.showModal();
-    if (owner && !reauth && navigator.onLine) perform(async () => {
-      await checkSession(await supabase());
-      if (dirty) await sync();
-    });
   };
   $('closeAccount').onclick = () => dialog.close();
   dialog.oncancel = e => { if (busy) e.preventDefault(); };
   dialog.onclose = () => { form.reset(); problem = ''; };
-  autoSync();
+  // Session discovery must never read or write player_saves or block the form.
+  const cached = owner;
+  if (navigator.onLine) supabase().then(db => db.auth.getSession()).then(({ data, error }) => {
+    if (error) throw error;
+    if (!cached || owner !== cached || busy || data.session?.user.id === cached.id) return;
+    owner = null;
+    save('owner', null);
+    if (dirty) save('unsynced.' + cached.id, snapshot());
+    dirty = false;
+    save('pending', false);
+    const guest = read('guest', null);
+    if (guest && !$('garage').hidden) restore(guest);
+    render();
+  }).catch(error => {
+    if (!busy) { failed(error); render(); }
+  });
 }

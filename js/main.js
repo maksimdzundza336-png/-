@@ -2,7 +2,7 @@ import { t } from './i18n.js';
 import { weather, climates } from './weather.js';
 import { makeGarage } from './garage.js';
 import { makeRain, spraySparks, updateMist } from './effects.js';
-import { resetHUD, resizeHUD, renderHUD, showBadge } from './hud.js';
+import { resetHUD, renderHUD, showBadge } from './hud.js';
 import {
   $,
   $$,
@@ -400,7 +400,6 @@ function resize() {
   film.uniforms.res.value.set(w, h);
   film.uniforms.aspect.value = cam.aspect;
   film.uniforms.fx.value = q >= 2 ? 0 : 1;
-  resizeHUD();
 }
 function createMirror() {
   const target = new T.WebGLRenderTarget(256, 128, {
@@ -751,14 +750,14 @@ const cameraRoad = {};
 function changeView(dt, snap = false) {
   const r = rig,
     p = car,
-    v = lookBack ? 7 : activeView;
+    v = lookBack ? 7 : Number.isInteger(activeView) && activeView >= 0 && activeView < cameras.length ? activeView : 0;
   const fresh = r.view !== v,
     ext = v <= 1,
     carried = v === 2;
   if (fresh) {
     const old = r.view,
       cut =
-        old < 0 || snap || v === 7 || old === 7 || dt > 0.109 || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        old < 0 || snap || v === 7 || old === 7 || (v >= 2 && v <= 4) || (old >= 2 && old <= 4) || dt > 0.109 || matchMedia('(prefers-reduced-motion: reduce)').matches;
     r.blend = cut ? 1 : 0;
     r.track = !cut && old <= 1 && v <= 1;
     r.fade = !cut && !r.track;
@@ -896,25 +895,37 @@ function changeView(dt, snap = false) {
   model.root.localToWorld(pos);
   model.root.localToWorld(aim);
   // A trailing camera can swing through the rail while the car is still in lane.
-  if (ext || v >= 5) {
+  if ((ext || v >= 5) && Number.isFinite(pos.z)) {
     const road = routeAt(-pos.z, cameraRoad);
     const offset = (pos.x - road.x) * road.cos;
     const safe = clamp(offset, -8.02, rightEdge(-pos.z) - 0.34);
     pos.x += (safe - offset) / road.cos;
   }
+  if (!Number.isFinite(pos.lengthSq() + aim.lengthSq()) || pos.distanceToSquared(aim) < 1e-6) {
+    aim.copy(model.root.position);
+    if (!Number.isFinite(aim.lengthSq())) aim.set(0, 0, 0);
+    pos.set(aim.x, aim.y + 3, aim.z + 7);
+    roll = 0;
+  }
   cam.position.copy(pos);
   cam.up.set(0, 1, 0).applyQuaternion(model.root.quaternion);
+  if (!Number.isFinite(cam.up.lengthSq())) cam.up.set(0, 1, 0);
   cam.lookAt(aim);
-  cam.rotateZ(roll + 0.125 * xShake);
+  const tilt = roll + 0.125 * xShake;
+  if (Number.isFinite(tilt)) cam.rotateZ(tilt);
   r.fov = snap || v === 7 || r.wasBehind || (fresh && carried) ? fov : damp(r.fov, fov, 15, dt);
   r.wasBehind = v === 7;
-  cam.near = carried ? 0.06 : 0.1;
+  cam.near = 0.08;
   cam.fov = r.fov + pan * 1.62;
+  if (!Number.isFinite(cam.fov)) cam.fov = r.fov = 65;
   cam.updateProjectionMatrix();
   cam.updateMatrixWorld();
-  model.root.visible = ext || v === 3 || v === 5 || v === 6;
-  model.cabin.visible = model.windows.visible = v !== 3;
-  model.eye.visible = v !== 3;
+  // Interior uses its own camera-space dash. Never look through exterior glazing.
+  const outside = ext || v === 5 || v === 6;
+  model.root.visible = outside || v === 3;
+  model.hood.visible = v === 3;
+  model.shell.visible = model.cabin.visible = model.windows.visible = model.eye.visible = outside;
+  model.seating.visible = outside;
   for (let g of model.glows) g.visible = v === 6;
   if (interior) interior.root.visible = carried;
 }
@@ -1053,6 +1064,8 @@ function drawScene(dt = 0, first = false) {
     renderHUD(dt);
   }
   // Only the main camera refreshes shadows, never the wet-road or rear-view passes.
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, renderer.domElement.width, renderer.domElement.height);
   renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled;
   composer.render(dt);
   needScene = false;
@@ -1178,6 +1191,8 @@ function returnGarage() {
   model.root.rotation.set(0, 0, 0);
   model.body.rotation.set(0, 0, 0);
   model.body.position.set(0, 0, 0);
+  model.hood.visible = false;
+  model.shell.visible = model.seating.visible = true;
   model.root.visible = model.cabin.visible = model.windows.visible = model.eye.visible = true;
   model.nose.visible = model.tail.visible = model.wing.visible = model.unsprung.visible = true;
   for (const light of model.rears) light.visible = true;

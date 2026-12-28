@@ -1,12 +1,10 @@
 import { t } from './i18n.js';
-import { $, PI, abs, clamp, cos, damp, ease, hypot, max, min, mod, round, sign, sin } from './core.js';
+import { $, PI, abs, cos, damp, ease, hypot, max, min, mod, round, sign, sin } from './core.js';
 import { prefs, config, money, earnings } from './career.js';
 import { hasTouch } from './ui.js';
 
 import {
   activeView,
-  viewportW,
-  viewportH,
   car,
   run,
   raceTime,
@@ -19,11 +17,8 @@ import {
 import { dialLine } from './cockpit.js';
 import { rightEdge, paved } from './road.js';
 /* ── HUD ── */
-const cluster = $('hud'),
-  pen = cluster.getContext('2d');
-let hudScale = 1,
-  badgeUntil = 0,
-  comboFill = 0;
+const instruments = $('hud').getContext('2d'), radar = $('radar').getContext('2d');
+let pen, badgeUntil = 0, comboFill = 0;
 export function resetHUD() {
   comboFill = run.chain;
   badgeUntil = 0;
@@ -44,17 +39,6 @@ const counters = Object.fromEntries(
     'highBeam',
   ].map((k) => [k, $(k)]),
 );
-export function resizeHUD() {
-  if (!cluster) return;
-  hudScale = min(2.25, devicePixelRatio * 1.12);
-  const w = round(viewportW * hudScale),
-    h = round(viewportH * hudScale);
-  if (cluster.width !== w || cluster.height !== h) {
-    cluster.width = w;
-    cluster.height = h;
-  }
-  pen.setTransform(hudScale, 0, 0, hudScale, 0, 0);
-}
 export function showBadge(label, sec = 1.45) {
   counters.notify.textContent = t(label);
   badgeUntil = raceTime + sec;
@@ -272,39 +256,14 @@ function drawAssist(x, y, k) {
   a.restore();
 }
 export function renderHUD(dt) {
-  const w = viewportW,
-    h = viewportH,
-    touch = hasTouch(),
-    portrait = w / h < 1.02,
-    k = min(w / 1366, h / 791);
-  pen.clearRect(0, 0, w, h);
-  const cockpit = visibleView === 2;
-  $('running').classList.toggle('cockpit', cockpit);
-  if (touch) {
-    if (portrait) {
-      const t = clamp((w - 221) / 232, 0.378, 0.961),
-        a = clamp(w / 633, 0.45, 0.923);
-      if (cockpit) drawAssist(w * 0.5, h - 48, clamp(t, 0.55, 0.89));
-      else drawTach(w * 0.5, h - t * 106 - 37, t, true);
-      drawRadar(cockpit ? 81 * a + 16 : w - 82 * a - 16, h * (cockpit ? 0.208 : 0.219), a);
-    } else {
-      // Keep both the needle and the radar outside the chase silhouette.
-      const s = clamp(min(h / 748, w / 1515), 0.398, 0.937);
-      const free = w * 0.5 - h * 0.276 - (min(87, 0.097 * w) * 2 + 0.031 * w + 11);
-      const narrow = free < s * 165;
-      const left = narrow ? w * 0.107 : w * 0.5 - h * 0.27 - free * 0.475;
-      const right = narrow ? w * 0.896 : w * 0.5 + h * 0.279 + free * 0.522;
-      if (cockpit) drawAssist(w * 0.675, h * 0.941, clamp(w / 1240, 0.49, 0.934));
-      else drawTach(right, narrow ? h * 0.233 : h - 117 * s - 13, s, true);
-      drawRadar(left, narrow ? h * 0.264 : h - 126 * s - 13, s);
-    }
-  } else {
-    const s = clamp(k, 0.55, 1.47),
-      a = clamp(s * 0.946, 0.48, 1.4);
-    if (cockpit) drawAssist(w - 125 * s - max(12, w * 0.045), h - max(29, h * 0.058), s);
-    else drawTach(w - max(18, w * 0.034) - s * 111, h - max(16, h * 0.039) - s * 117, s);
-    drawRadar(max(17, w * 0.026) + a * 89, h - max(25, h * 0.062) - a * 97, a);
-  }
+  // CSS fits the two square buffers into their own safe-area grid cells.
+  pen = radar;
+  pen.clearRect(0, 0, 400, 400);
+  drawRadar(200, 200, 1.94);
+  pen = instruments;
+  pen.clearRect(0, 0, 512, 512);
+  if (visibleView === 2) drawAssist(256, 442, 2.5);
+  else drawTach(256, 256, 2.12, hasTouch());
   const ui = counters,
     kmh = car.u * 3.6;
   const txt = (el, str) => {
@@ -324,11 +283,12 @@ export function renderHUD(dt) {
   ui.draftTag.hidden = car.dir > 0 && car.draft < 0.116;
   txt(ui.draftTag, t(car.dir < 0 ? 'WRONG WAY ×3' : 'Slipstream'));
   const active = raceTime < run.until;
+  ui.callout.hidden = !active;
   ui.callout.style.opacity = active ? 1 : 0;
   if (active) {
     txt(ui.callout, t(run.event) + (run.lastGain ? '   +' + formatScore(run.lastGain) : ''));
     ui.callout.style.color = run.lastGain ? '#ffd02b' : '#ff6852';
   }
-  ui.notify.style.opacity = !lookBack && raceTime < badgeUntil ? 1 : 0;
+  ui.notify.hidden = lookBack || raceTime >= badgeUntil;
   ui.highBeam.classList.toggle('flashing', !!car.hi);
 }

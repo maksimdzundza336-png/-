@@ -1135,10 +1135,19 @@ export function updateFleet(reverseView) {
     roadRot(p, dummy.rotation, b.psi);
     if (b.dir < 0) dummy.rotateY(PI);
     dummy.updateMatrix();
+    // A chase or fender camera can be inside nearby traffic even on a clean pass.
+    if (dummy.position.distanceToSquared(cam.position) < (type.l + 1) ** 2) {
+      const lens = lightPosition.copy(cam.position).applyMatrix4(shadowMatrix.copy(dummy.matrix).invert());
+      if (Math.abs(lens.x) < type.w / 2 + 0.18 && Math.abs(lens.z) < type.l / 2 + 0.18 && lens.y < type.h + 0.18) {
+        L.mesh.count--;
+        return false;
+      }
+    }
     L.mesh.setMatrixAt(i, dummy.matrix);
     shadowMatrix.copy(dummy.matrix).scale(shadowScale.set(type.w * 1.63, 1, type.l * 1.28));
     shadowMatrix.elements[13] += 0.015;
     shadows.setMatrixAt(shadows.count++, shadowMatrix);
+    return true;
   }
   // Share the fleet's detailed models and shadows without adding parked cars to the driving AI.
   const bay = pullOff(car.s);
@@ -1148,7 +1157,7 @@ export function updateFleet(reverseView) {
       if (abs(gap) > drawDistance[prefs.quality]) continue;
       const L = layers[b.kind + (abs(gap) < detailDistance[prefs.quality] ? 6 : 0)];
       const i = L.mesh.count++, color = colors[b.paint];
-      place(b, L, i, routeAt(toStation(car.s + gap)), trafficTypes[b.kind]);
+      if (!place(b, L, i, routeAt(toStation(car.s + gap)), trafficTypes[b.kind])) continue;
       L.tint.setXYZW(i, color.r, color.g, color.b, -1);
       L.state.setXYZW(i, 0, 0, 0, 0);
     }
@@ -1162,7 +1171,7 @@ export function updateFleet(reverseView) {
       i = L.mesh.count++,
       p = routeAt(toStation(b.s)),
       blink = (raceTime + 0.213 * b.id) % 0.775 < 0.381 ? 1 : 0;
-    place(b, L, i, p, b.type);
+    if (!place(b, L, i, p, b.type)) continue;
     const color =
       colors[
         b.police ? 0 : b.kind === 4 ? (b.id % 2 === 0 ? 7 : 5) : b.kind === 3 ? (b.id % 3 === 0 ? 2 : 7) : b.paint
