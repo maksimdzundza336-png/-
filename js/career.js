@@ -34,42 +34,71 @@ const defaults = {
   shake: 0.68,
   dynamic: true,
 };
-export const prefs = { ...defaults, ...read('settings.v2', {}) };
+export const prefs = {};
 export const persist = () => save('settings.v2', prefs);
 const appearances = { paints: colors, rims, calipers, tints, finishes };
-for (const [key, options] of Object.entries(appearances)) {
-  prefs[key] = cars.map((car, i) => {
-    const value = prefs[key]?.[i];
-    return Number.isInteger(value) && options[value] !== undefined
-      ? value
-      : key === 'paints'
-        ? car.paint
-        : key === 'rims'
-          ? car.rim
-          : 0;
+export const career = {};
+const tuned = new Map();
+const limits = { car: cars.length - 1, map: routes.length - 1, weather: 6, quality: qualities.length - 1,
+  tc: 2, manual: 1, brakePower: 2, driverSide: 1, density: 100, trafficSpeed: 3, ai: 2, touch: 2 };
+export function restoreProgress(settings, stored) {
+  tuned.clear();
+  Object.assign(prefs, defaults);
+  for (const key of Object.keys(defaults)) {
+    const value = settings[key];
+    if (typeof value !== typeof defaults[key]) continue;
+    if (key in limits && (!Number.isInteger(value) || value < 0 || value > limits[key])) continue;
+    if (key === 'volume' || key === 'shake') {
+      if (!Number.isFinite(value) || value < 0 || value > 1) continue;
+    }
+    prefs[key] = value;
+  }
+  for (const key of Object.keys(appearances)) prefs[key] = settings[key];
+  for (const [key, options] of Object.entries(appearances)) {
+    prefs[key] = cars.map((car, i) => {
+      const value = prefs[key]?.[i];
+      return Number.isInteger(value) && options[value] !== undefined
+        ? value
+        : key === 'paints'
+          ? car.paint
+          : key === 'rims'
+            ? car.rim
+            : 0;
+    });
+  }
+
+  Object.assign(career, {
+    cash: Number.isSafeInteger(stored.cash) && stored.cash >= 0 ? stored.cash : 3500,
+    owned: cars.map((c) => c.price === 0 || stored.owned?.[c.id] === true),
+    levels: cars.map((c) =>
+      categories.map((_, i) => {
+        const level = stored.levels?.[c.id]?.[i];
+        return Number.isInteger(level) && level >= 0 && level <= 5 ? level : 0;
+      }),
+    ),
+    receipt: stored.receipt,
+    totalMeters: Number.isFinite(stored.totalMeters) ? stored.totalMeters : 0,
+    fastest: Number.isFinite(stored.fastest) ? stored.fastest : 0,
+    lastTrip: stored.lastTrip,
   });
 }
-if (!cars[prefs.car]) prefs.car = 0;
-
-const stored = read('career.v2', {});
-export const career = {
-  cash: Number.isSafeInteger(stored.cash) && stored.cash >= 0 ? stored.cash : 3500,
-  owned: cars.map((c) => c.price === 0 || stored.owned?.[c.id] === true),
-  levels: cars.map((c) =>
-    categories.map((_, i) => {
-      const level = stored.levels?.[c.id]?.[i];
-      return Number.isInteger(level) && level >= 0 && level <= 5 ? level : 0;
-    }),
-  ),
-  receipt: stored.receipt,
-};
+restoreProgress(read('settings.v2', {}), read('career.v2', {}));
 const storeCareer = () => save('career.v2', career);
 export const money = (n) => '$' + Math.floor(n).toLocaleString('en-US');
 export const earnings = (run) => Math.floor(run.score / 10);
 export const pending = (run) => Math.max(0, earnings(run) - (career.receipt?.id === run.id ? career.receipt.paid : 0));
 
+export function recordTrip(run) {
+  const previous = career.lastTrip?.id === run.id ? career.lastTrip.dist : 0;
+  if (!(run.dist > previous)) return;
+  career.totalMeters += run.dist - previous;
+  career.fastest = Math.max(career.fastest, run.top);
+  career.lastTrip = { id: run.id, dist: run.dist };
+  storeCareer();
+}
 // A single balance/receipt write keeps a restored checkpoint from paying out twice.
 export function bank(run) {
+  recordTrip(run);
   const amount = pending(run);
   if (amount) {
     career.cash += amount;
@@ -101,7 +130,6 @@ export function upgrade(index) {
 }
 
 // Keep the stock records immutable. Recompute only when a part changes.
-const tuned = new Map();
 export function config() {
   const id = prefs.car;
   if (!tuned.has(id)) {

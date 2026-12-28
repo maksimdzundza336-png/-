@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { $, PI, abs, clamp, cos, damp, ease, hypot, max, min, mod, round, sign, sin } from './core.js';
 import { prefs, config, money, earnings } from './career.js';
 import { hasTouch } from './ui.js';
@@ -55,7 +56,7 @@ export function resizeHUD() {
   pen.setTransform(hudScale, 0, 0, hudScale, 0, 0);
 }
 export function showBadge(label, sec = 1.45) {
-  counters.notify.textContent = label;
+  counters.notify.textContent = t(label);
   badgeUntil = raceTime + sec;
   counters.notify.style.opacity = 1;
 }
@@ -135,12 +136,12 @@ function drawTach(x, y, scale, slim = false) {
   pen.shadowBlur = 6;
   pen.shadowOffsetY = 1;
   hudText(round(p.u * 3.6), -4, -18, 'italic 800 78px Barlow', white);
-  hudText('KM/H', -17, 29, '800 12px Inter', edge);
+  hudText(t('KM/H'), -17, 29, '800 12px Inter', edge);
   hudText(p.gear < 0 || c.electric ? '' : prefs.manual ? 'M' : 'D', 14, 30, '700 13px Inter', edge);
   hudText(p.gear < 0 ? 'R' : c.electric ? 'D' : p.gear + 1, 35, 22, 'italic 800 44px Barlow', shiftColor);
   pen.shadowBlur = 0;
   const label = c.electric ? 'POWER' : c.boost ? 'BOOST' : 'LOAD';
-  hudText(label, -69, 56, '750 10px Inter', edge, 'left');
+  hudText(t(label), -69, 56, '750 10px Inter', edge, 'left');
   for (let j = 0; j < 16; j++) {
     pen.fillStyle = (c.boost ? p.spool : p.throttle) * 16 > j ? yellow : dim;
     pen.fillRect(-19 + 5.4 * j, 52, 4.1, 7);
@@ -166,7 +167,7 @@ function drawTach(x, y, scale, slim = false) {
     if (height > 0.01) box2d(xx, 96 - height, 6, height, 1.4, brake ? '#ff4e4f' : '#3ce588');
   }
   if (!slim)
-    hudText(visibleView === 7 ? 'REAR LOOK' : cameras[activeView].toUpperCase(), 0, 109, '710 11px Inter', '#dee7f2');
+    hudText(t(visibleView === 7 ? 'Look behind' : cameras[activeView]).toUpperCase(), 0, 109, '710 11px Inter', '#dee7f2');
   pen.restore();
 }
 function drawRadar(x, y, s) {
@@ -310,7 +311,7 @@ export function renderHUD(dt) {
     if (el.textContent !== str) el.textContent = str;
   };
   txt(ui.health, car.integrity + '%');
-  txt(ui.trip, (run.dist / 1000).toFixed(2) + ' km');
+  txt(ui.trip, (run.dist / 1000).toFixed(2) + ' ' + t('km'));
   txt(ui.cash, money(earnings(run)));
   ui.healthBar.style.transform = 'scaleX(' + car.integrity / 100 + ')';
   ui.healthBar.style.background = car.integrity > 55 ? '#80e9ca' : car.integrity > 25 ? '#ffd02b' : '#ff5545';
@@ -318,14 +319,14 @@ export function renderHUD(dt) {
   txt(ui.combo, run.mult.toFixed(1) + '×');
   comboFill = run.chain > comboFill ? run.chain : damp(comboFill, run.chain, 18, dt);
   ui.bar.style.transform = 'scaleX(' + comboFill + ')';
-  txt(ui.speedFactor, kmh >= 100 ? 'Speed factor   ' + (kmh / 100).toFixed(1) + '×' : 'Speed factor');
+  txt(ui.speedFactor, kmh >= 100 ? t('Speed factor') + '   ' + (kmh / 100).toFixed(1) + '×' : t('Speed factor'));
   ui.speedFactor.style.color = kmh >= 100 ? '#ffe595' : '#dbe3ee';
   ui.draftTag.hidden = car.dir > 0 && car.draft < 0.116;
-  txt(ui.draftTag, car.dir < 0 ? 'WRONG WAY ×3' : 'Slipstream');
+  txt(ui.draftTag, t(car.dir < 0 ? 'WRONG WAY ×3' : 'Slipstream'));
   const active = raceTime < run.until;
   ui.callout.style.opacity = active ? 1 : 0;
   if (active) {
-    txt(ui.callout, run.event + (run.lastGain ? '   +' + formatScore(run.lastGain) : ''));
+    txt(ui.callout, t(run.event) + (run.lastGain ? '   +' + formatScore(run.lastGain) : ''));
     ui.callout.style.color = run.lastGain ? '#ffd02b' : '#ff6852';
   }
   ui.notify.style.opacity = !lookBack && raceTime < badgeUntil ? 1 : 0;

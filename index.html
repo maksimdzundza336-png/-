@@ -53,6 +53,11 @@
           </strong>
         </div>
         <nav>
+          <button class="glass language" id="quickLanguage" aria-label="Language"></button>
+          <button class="glass" id="accountButton" title="Account" aria-label="Account">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></svg>
+            <span>Account</span>
+          </button>
           <button class="glass" id="shop">
             <span id="balance"></span>
             <i data-icon="tune"></i>
@@ -203,6 +208,28 @@
         <button data-bind="KeyV" id="rearLook" aria-label="Look behind"><i data-icon="rear"></i></button>
       </div>
     </div>
+    <dialog id="accountDialog" aria-labelledby="accountTitle">
+      <button id="closeAccount" class="glass" aria-label="Close">×</button>
+      <div class="overline">NO HESI / SHUTOKO SPEC</div>
+      <h2 id="accountTitle">Account</h2>
+      <form id="credentials">
+        <label><span>Username</span><input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" /></label>
+        <label><span>Password</span><input id="password" type="password" autocomplete="current-password" /></label>
+        <div class="accountActions">
+          <button class="action" id="login">Log In</button>
+          <button class="glass" id="signup">Sign Up</button>
+        </div>
+      </form>
+      <div id="profile" hidden>
+        <strong id="profileName"></strong>
+        <p id="profileStats"></p>
+        <div class="accountActions">
+          <button class="action" id="syncNow">Sync Now</button>
+          <button class="glass" id="logout">Log Out</button>
+        </div>
+      </div>
+      <div id="cloudStatus" role="status"></div>
+    </dialog>
     <div id="modal" class="cover" hidden="">
       <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
         <div class="panelHead">

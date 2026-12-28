@@ -58,6 +58,8 @@ export function read(key, def) {
 export function save(key, val) {
   try {
     localStorage.setItem('shutoko.' + key, JSON.stringify(val));
+    if (['career.v2', 'settings.v2', 'best', 'language'].includes(key))
+      window.dispatchEvent(new Event('progresschange'));
   } catch {}
 }
 export const texCache = {};
