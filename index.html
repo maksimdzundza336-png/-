@@ -7,30 +7,32 @@
       name="viewport"
       content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#080b10" />
+    <meta name="theme-color" content="#090d14" />
     <meta
       name="description"
-      content="Shutoko Spec 2.0. Build a garage of 20 cars and drive Tokyo, the Autobahn and the Pacific coast."
+      content="VELOX. Build a garage of 20 cars and drive Tokyo, the Autobahn and the Pacific coast."
     />
-    <title>NO HESI: SHUTOKO SPEC</title>
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23090b0e' rx='10'/%3E%3Cpath fill='%23ffce28' d='M19 14h9L13 50H4zm14 0h9L27 50h-9zm14 0h13L45 50H32z'/%3E%3C/svg%3E"
-    />
+    <title>VELOX</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./velox.svg" />
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <link rel="apple-touch-icon" href="./icon.png" />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./js/main.js"></script>
   </head>
   <body>
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0">
+      <symbol id="velox" viewBox="0 0 64 64">
+        <path fill="#090d14" d="M0 0h64v64H0z"/>
+        <path fill="#fff" d="M4 14h12l10 21 11-21h9L26 51h-4z"/>
+        <path fill="#ff1745" d="M49 14h5L34 51h-5zm8 0h4L41 51h-4z"/>
+      </symbol>
+    </svg>
     <canvas id="gl" aria-label="Interactive 3D vehicle and expressway"></canvas>
     <div id="boot" class="cover">
       <div class="loader">
-        <div class="badgeMark">
-          <b></b>
-          <b></b>
-          <b></b>
-        </div>
-        <div class="bootName">NO HESI</div>
-        <div class="micro">Shutoko Spec</div>
+        <svg class="badgeMark" viewBox="0 0 64 64" aria-hidden="true"><use href="#velox"/></svg>
+        <div class="bootName">VELOX</div>
         <div class="track"><i id="progress"></i></div>
         <div id="loadingText">Lighting Tokyo Bay</div>
       </div>
@@ -39,18 +41,9 @@
       <div class="shade cover"></div>
       <div id="orbit" title="Drag to rotate • Scroll to zoom" aria-label="Rotate the car"></div>
       <header>
-        <div class="logo">
-          <div class="badgeMark">
-            <b></b>
-            <b></b>
-            <b></b>
-          </div>
-          <span>NO HESI</span>
-          <i></i>
-          <strong>
-            SHUTOKO SPEC
-            <em>2.0</em>
-          </strong>
+        <div class="logo" aria-label="VELOX">
+          <svg class="badgeMark" viewBox="0 0 64 64" aria-hidden="true"><use href="#velox"/></svg>
+          <span>VELOX</span>
         </div>
         <nav>
           <button class="glass language" id="quickLanguage" aria-label="Language"></button>
@@ -75,7 +68,7 @@
       </header>
       <main id="vehicle" data-car="0">
         <div class="titleBlock">
-          <div id="brand">Bavaria</div>
+          <div id="brand"></div>
           <h1 id="name"></h1>
           <div class="engine">
             <i data-icon="engine"></i>
@@ -213,7 +206,7 @@
     </div>
     <dialog id="accountDialog" aria-labelledby="accountTitle">
       <button id="closeAccount" class="glass" aria-label="Close">×</button>
-      <div class="overline">NO HESI / SHUTOKO SPEC</div>
+      <div class="overline">VELOX</div>
       <h2 id="accountTitle">Account</h2>
       <form id="credentials">
         <div id="accountModes" role="group" aria-labelledby="accountTitle">
@@ -239,7 +232,7 @@
     <div id="modal" class="cover" hidden="">
       <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
         <div class="panelHead">
-          <div class="overline" id="panelOver">Shutoko spec</div>
+          <div class="overline" id="panelOver">VELOX</div>
           <button class="glass" id="closePanel" title="Close" aria-label="Close"><i data-icon="x"></i></button>
           <h2 id="panelTitle"></h2>
         </div>

@@ -1,7 +1,7 @@
 import { read, save } from './core.js';
 import { cars, colors, rims, calipers, tints, finishes } from './cars.js';
 
-export const routes = ['Shutoko Wangan', 'Autobahn A9', 'Pacific Coast Highway'];
+export const routes = ['VELOX Bay', 'Autobahn A9', 'Pacific Coast Highway'];
 export const tcModes = ['TC On', 'TC Sport', 'TC Off'];
 export const qualities = ['Ultra', 'High', 'Medium', 'Low'];
 export const categories = [

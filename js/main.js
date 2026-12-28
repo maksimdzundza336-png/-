@@ -46,7 +46,8 @@ import {
 } from './core.js';
 import { cars, buildCar, applyFinish } from './cars.js';
 import { prefs, config, tcModes, career, bank, recordTrip } from './career.js';
-import { DT, pullOff, lanes, rightEdge, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
+import { measureMounts, mountFender, avoidRail } from './camera.js';
+import { DT, pullOff, lanes, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 import { isFuelLane } from './services.js';
 import { surfMaps, toStation, makeSky, makeRoute, updateRoute } from './maps.js';
 import {
@@ -330,7 +331,7 @@ function initRenderer() {
   scene = new T.Scene();
   scene.background = C(0x37414c);
   scene.environment = probe(true);
-  cam = new T.PerspectiveCamera(31, 1, 0.035, 2700);
+  cam = new T.PerspectiveCamera(31, 1, 0.08, 2700);
   const target = new T.WebGLRenderTarget(1, 1, { type: halfFloat ? T.HalfFloatType : T.UnsignedByteType, samples: 0 });
   composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, cam));
@@ -459,6 +460,7 @@ function changeModel() {
   }
   lamps.visible = false;
   model.tail.add(lamps);
+  model.mounts = measureMounts(model);
   scene.add(model.root);
   model.shafts.visible = false;
   model.signals(false, false, false, 0, 0, 1, 0, true);
@@ -672,7 +674,6 @@ function updateBay(dt) {
     room = max(3.21, 5.64 / aspect);
   }
   const dist = 8.045;
-  cam.near = 0.035;
   cam.fov = (2 * atan((room * a.zoom * 0.5) / dist)) / D2R;
   cam.position.set(dist * sin(a.angle), a.height, -dist * cos(a.angle));
   cam.setViewOffset(viewportW, viewportH, -viewportW * shiftX, viewportH * shiftY, viewportW, viewportH);
@@ -717,7 +718,6 @@ const rig = {
   origin: V(),
   aim: V(),
   fix: V(),
-  up: V(),
   target: V(),
   wasBehind: false,
   fenderSide: -1,
@@ -746,7 +746,6 @@ function moveModel() {
   const fwd = new T.Vector3(0, 0, -1).applyEuler(model.root.rotation);
   world.R.forward.value.copy(fwd);
 }
-const cameraRoad = {};
 function changeView(dt, snap = false) {
   const r = rig,
     p = car,
@@ -757,7 +756,7 @@ function changeView(dt, snap = false) {
   if (fresh) {
     const old = r.view,
       cut =
-        old < 0 || snap || v === 7 || old === 7 || (v >= 2 && v <= 4) || (old >= 2 && old <= 4) || dt > 0.109 || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        old < 0 || snap || (v >= 2 && v !== 6) || (old >= 2 && old !== 6) || dt > 0.109 || matchMedia('(prefers-reduced-motion: reduce)').matches;
     r.blend = cut ? 1 : 0;
     r.track = !cut && old <= 1 && v <= 1;
     r.fade = !cut && !r.track;
@@ -793,9 +792,8 @@ function changeView(dt, snap = false) {
   r.roll = damp(r.roll, p.roll, 7, dt);
   r.side = damp(r.side, clamp(-0.078 * sideSpeed, -0.54, 0.54), 6.1, dt);
   const speed = ease(22, 98, p.u),
-    van = config().van,
-    hp = config().H,
-    ln = config().L * 0.5;
+    { roof, front, rear, hood } = model.mounts,
+    { w, h, roofFront, r: radius } = model.G;
   const shake = prefs.shake * (p.kick * 0.043 + 0.00226 * speed);
   const xShake = shake * sin(raceTime * 71.24),
     yShake = shake * sin(raceTime * 104.31);
@@ -807,56 +805,46 @@ function changeView(dt, snap = false) {
     case 0:
     case 1: {
       const far = v === 1;
-      const distance = (far ? 8.472 : 6.028) + (van ? 0.8 : 0);
+      const distance = rear + (far ? 6.1 : 3.7) + max(0, roof - 1.5) * 1.45;
       const z = distance + pan * 0.767 + 0.191 * speed - 0.171 * max(0, -p.ax * 0.09);
-      pos.set(r.side - z * sin(r.yaw), far ? 3.324 : 1.91 + speed * 0.087, z * cos(r.yaw));
-      aim.set(r.side * 0.42 + sin(r.yaw) * 4.632, far ? 0.69 : 1.052 + r.pitch * 1.722, -(far ? 8.425 : 5.457));
-      if (van) {
-        pos.y += 0.86;
-        aim.y += 0.44;
-      }
+      pos.set(r.side - z * sin(r.yaw), roof + (far ? 1.92 : 0.62 + speed * 0.087), z * cos(r.yaw));
+      aim.set(r.side * 0.42 + sin(r.yaw) * 4.632, roof * (far ? 0.5 : 0.745) + r.pitch * 1.722, -(far ? 8.425 : 5.457));
       fov = (far ? 60.4 : 54.1) + speed * 7.42;
       roll = r.roll * 0.567;
       break;
     }
     case 2:
-      pos.set(-0.405 * model.seating.scale.x + r.side * 0.045, (van ? 1.53 : hp - 0.249) + p.heave * 0.67, van ? -1.12 : -0.063);
-      aim.set(-0.28 * model.seating.scale.x, hp - 1.256 + r.pitch * 6.43, -17.84);
+      pos.set(-0.43 * w * model.seating.scale.x + r.side * 0.045, h * 0.81 + p.heave * 0.67, roofFront + 0.12);
+      aim.set(pos.x, pos.y - 1 + r.pitch * 6.43, pos.z - 18);
       roll = r.roll * 0.748;
       fov = 63.5;
       break;
     case 3:
-      pos.set(0, (van ? 1.35 : model.G.top(-1.18) + 0.32 + abs(p.pitch) * 1.2) + p.heave, van ? -2.02 : -1.18);
+      pos.set(0, hood.y + 0.32 + p.heave + abs(p.pitch) * -front, hood.z - 0.08);
       aim.set(0, 0.268 + r.pitch * 9.34, -13.7);
       roll = r.roll;
       fov = 61.69 + speed * 5;
       break;
     case 4:
-      pos.set(0, 0.336 + p.heave, -ln - 0.15);
+      pos.set(0, radius + p.heave, front - 0.35);
       aim.set(0, 0.436 + p.pitch * 5.02, -15.6);
       roll = r.roll * 0.477;
       fov = 69.7 + speed * 5;
       break;
     case 5: {
-      // Switch shoulders before the wall can squeeze the lens into the wheel.
-      const lateral = p.x * p.dir;
-      if (fresh || lateral > -5.6) r.fenderSide = -1;
-      if (lateral < -6.2) r.fenderSide = 1;
-      const side = r.fenderSide;
-      pos.set(side * (config().W * 0.5 + 0.61), 0.51 + p.heave, model.G.back + 0.785);
-      aim.set(side * (config().W * 0.5 + 0.82), 0.47 + p.pitch * 0.35, model.G.front + 0.227);
-      roll = 0.052 * side + r.roll * 0.826;
+      r.fenderSide = mountFender(pos, p, model, fresh ? -1 : r.fenderSide);
+      roll = 0.052 * r.fenderSide + r.roll * 0.826;
       fov = 76.2 + speed * 4.7;
       break;
     }
     case 6:
-      pos.set(r.side + 4.911 * sin(r.yaw), 1.096 + speed * 0.238, -(6.68 + pan * 1.22));
-      aim.set(0.042, 0.719, -0.292);
+      pos.set(r.side + 4.911 * sin(r.yaw), roof * 0.8 + speed * 0.238, front - 4.4 - pan * 1.22);
+      aim.set(0.042, roof * 0.5, -0.292);
       roll = -r.roll * 0.62;
       fov = 48.5 + speed * 4.6;
       break;
     case 7:
-      pos.set(0, hp - 0.125, ln + 0.374);
+      pos.set(0, roof + 0.22, rear + 0.42);
       aim.set(0, 0.967, 15.27);
       roll = -r.roll * 0.48;
       fov = 63.2;
@@ -869,9 +857,10 @@ function changeView(dt, snap = false) {
     fov += min(29, 27 * (1 - aspect));
   }
   const entrance = r.track ? 0 : pan * (ext ? 1 : 0.2);
-  pos.x += xShake + (v === 5 ? r.fenderSide : 1) * 0.22 * entrance;
+  if (v !== 5) pos.x += xShake + 0.22 * entrance;
   pos.y += yShake + entrance * 0.116;
   pos.z += 0.1 * entrance;
+  if (v === 5) aim.set(pos.x, pos.y, pos.z - 15);
   if (r.track && pan > 0.001) {
     pos.lerp(r.start, pan);
     aim.lerp(r.end, pan);
@@ -889,18 +878,10 @@ function changeView(dt, snap = false) {
   }
   model.nose.visible = v > 3;
   model.tail.visible = v < 2 || v === 5;
-  model.wing.visible = v !== 3;
-  model.unsprung.visible = v !== 3;
   for (let light of model.rears) light.visible = v < 2 || v === 5;
   model.root.localToWorld(pos);
   model.root.localToWorld(aim);
-  // A trailing camera can swing through the rail while the car is still in lane.
-  if ((ext || v >= 5) && Number.isFinite(pos.z)) {
-    const road = routeAt(-pos.z, cameraRoad);
-    const offset = (pos.x - road.x) * road.cos;
-    const safe = clamp(offset, -8.02, rightEdge(-pos.z) - 0.34);
-    pos.x += (safe - offset) / road.cos;
-  }
+  if (ext || v === 6) avoidRail(pos, aim, model.root.position, p.x, toStation(p.s));
   if (!Number.isFinite(pos.lengthSq() + aim.lengthSq()) || pos.distanceToSquared(aim) < 1e-6) {
     aim.copy(model.root.position);
     if (!Number.isFinite(aim.lengthSq())) aim.set(0, 0, 0);
@@ -924,8 +905,11 @@ function changeView(dt, snap = false) {
   const outside = ext || v === 5 || v === 6;
   model.root.visible = outside || v === 3;
   model.hood.visible = v === 3;
-  model.shell.visible = model.cabin.visible = model.windows.visible = model.eye.visible = outside;
-  model.seating.visible = outside;
+  model.body.visible = model.unsprung.visible = outside;
+  if (v === 3) {
+    model.hood.position.copy(model.body.position);
+    model.hood.rotation.copy(model.body.rotation);
+  }
   for (let g of model.glows) g.visible = v === 6;
   if (interior) interior.root.visible = carried;
 }
@@ -1192,9 +1176,8 @@ function returnGarage() {
   model.body.rotation.set(0, 0, 0);
   model.body.position.set(0, 0, 0);
   model.hood.visible = false;
-  model.shell.visible = model.seating.visible = true;
-  model.root.visible = model.cabin.visible = model.windows.visible = model.eye.visible = true;
-  model.nose.visible = model.tail.visible = model.wing.visible = model.unsprung.visible = true;
+  model.root.visible = model.body.visible = model.unsprung.visible = true;
+  model.nose.visible = model.tail.visible = true;
   for (const light of model.rears) light.visible = true;
   for (const w of model.wheels) {
     w.tire.visible = false;
@@ -1557,7 +1540,7 @@ async function boot() {
       ['700 12px Inter'],
       ['700 22px Meter'],
       ['500 18px Mono'],
-    ].map(([font, txt]) => document.fonts.load(font, txt || 'NO HESI')),
+    ].map(([font, txt]) => document.fonts.load(font, txt || 'VELOX')),
   ]);
   initRenderer();
   await stage(t('Building') + ' ' + config().brand + ' ' + config().name, 47);

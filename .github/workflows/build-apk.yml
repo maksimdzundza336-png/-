@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: latest-apk
+  group: velox-apk
   cancel-in-progress: true
 
 jobs:
@@ -24,24 +24,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - run: npm ci
       - name: Prepare Android project
         run: |
           if [ ! -d android ]; then npx cap add android; fi
           npx cap sync android
+          python3 -m pip install CairoSVG==2.9.1 Pillow==13.0.0
           python3 scripts/configure-android.py
       - name: Assemble debug APK
         working-directory: android
         run: ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: NO-HESI-Shutoko-Spec-APK
+          name: VELOX-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-apk
-          name: NO HESI · Latest Android APK
+          tag_name: VELOX
+          name: VELOX
           target_commitish: ${{ github.sha }}
           files: android/app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true

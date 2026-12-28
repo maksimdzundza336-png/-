@@ -44,7 +44,7 @@ export const audioMix = (() => {
     { bank: [0, 1, 4], lo: 144, mid: 555, hi: 2170, grit: 0.87, split: 0.51, air: 1.21 },
     { bank: [0, 2, 3, 5], lo: 116, mid: 475, hi: 1720, grit: 0.67, split: 0.58, air: 0.57 },
   ];
-  const voiceIndex = { V8: 0, I6: 1, 'Flat-6': 2, V6: 4, V10: 6, 'SC V8': 7, 'Italian V8': 8, dCi: 9, EV: 10 };
+  const voiceIndex = { V8: 0, I6: 1, 'Flat-6': 2, V6: 4, V10: 6, 'SC V8': 7, 'Italian V8': 8, Diesel: 9, EV: 10 };
   tones.push(
     { bank: [0, 2, 4, 6, 8], lo: 195, mid: 973, hi: 3890, grit: 0.51, split: 0.18, air: 0.3 },
     { bank: [0, 1, 4, 6], lo: 86, mid: 350, hi: 1490, grit: 1.26, split: 0.78, air: 1.12 },

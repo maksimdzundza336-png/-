@@ -281,8 +281,8 @@ export function makeGarage() {
         p.fillRect(0, 0, 768, 156);
         p.fillStyle = '#efb239';
         p.fillRect(20, 17, 13, 122);
-        textCenter(p, '首 都 高 速 道 路', 324, 64, 69, 'JP', '#f3f5ee');
-        textCenter(p, 'S H U T O K O     E X P R E S S W A Y', 322, 121, 22, 'Inter', '#c3ccd5');
+        textCenter(p, '湾 岸 高 速 道 路', 324, 64, 69, 'JP', '#f3f5ee');
+        textCenter(p, 'V E L O X     E X P R E S S W A Y', 322, 121, 22, 'Inter', '#c3ccd5');
         p.fillStyle = '#e9b341';
         p.beginPath();
         p.moveTo(608, 54);
