@@ -3951,6 +3951,10 @@ export function buildCar(c, appearance) {
   const wheels = [],
     { hub, rotor } = wheelAssembly(c, m);
   const lowTire = cyl(null, m.rubber, 0, 0, 0, c.r, 0.274, 'x', 24);
+  // Render just the bonnet surface from this mount, without the closed body shell.
+  const hood = surface(body, m.paint, 24, 32, (u, v) =>
+    G.deck(lerp(-G.l, van ? -1.78 : -1, u), 2 * v - 1));
+  hood.visible = false;
   const cast = reflectedCar(root, fascia, m, G);
   const unsprung = group(root);
   for (let ax of [G.front, G.back])
@@ -4042,6 +4046,7 @@ export function buildCar(c, appearance) {
     shadow,
     body,
     shell,
+    hood,
     appearance,
     fascia,
     nose,
