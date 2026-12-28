@@ -3,9 +3,9 @@ import {
   box, oval, sheet, pipe, panel, surface, warp, refine, batch,
 } from './core.js';
 
-// The Model 3's lenticular lamps turn over the leading edge of the hood.
+// The Flux S's lenticular lamps turn over the leading edge of the hood.
 // Keep the lamp positions in body coordinates so the reflection uses the same geometry.
-export function teslaEnds(body, m, G, plateTexture) {
+export function electricEnds(body, m, G, plateTexture) {
   const { c, l, top, skirt, SX, Z, deck, side } = G;
   const fascia = group(body),
     nose = group(fascia),
@@ -75,10 +75,8 @@ export function teslaEnds(body, m, G, plateTexture) {
       return p;
     });
   };
-  mark(symmetric([[0.002, -0.057], [0.011, 0.025], [0.037, 0.021], [0.043, 0.013],
-    [0.055, 0.027], [0.011, 0.037], [0.001, 0.026]]));
-  mark(symmetric([[0.003, 0.041], [0.036, 0.038], [0.059, 0.032], [0.062, 0.038],
-    [0.035, 0.045], [0.003, 0.048]]));
+  mark([[-0.059, 0.042], [-0.035, 0.042], [0, -0.012], [0.035, 0.042],
+    [0.059, 0.042], [0, -0.052]]);
 
   for (const s of [-1, 1]) {
     const blink = m.blinker[s < 0 ? 0 : 1];
@@ -138,20 +136,20 @@ export function teslaEnds(body, m, G, plateTexture) {
     rear.strip(m.redGlass, mirror([[0.523, 0.351], [0.747, 0.373], [0.799, 0.395]]), 0.014, 0.011);
   }
 
-  // Widely spaced die-cut trunk lettering.
+  // VORYN, in die-cut chrome.
   const letters = [
-    [[0, 1, 1, 1], [0.5, 0.85, 0.5, 0]],
-    [[0, 1, 1, 1], [0, 0.5, 1, 0.5], [0, 0, 1, 0]],
-    [[0, 1, 1, 1], [0, 1, 0, 0.5], [0, 0.5, 1, 0.5], [1, 0.5, 1, 0], [0, 0, 1, 0]],
-    [[0, 1, 0, 0], [0, 0, 1, 0]],
-    [[0, 1, 1, 1], [0, 0.58, 0, 0], [0, 0.58, 1, 0.58], [1, 0.58, 1, 0]],
+    [[0, 1, 0.5, 0], [0.5, 0, 1, 1]],
+    [[0, 1, 1, 1], [1, 1, 1, 0], [1, 0, 0, 0], [0, 0, 0, 1]],
+    [[0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, 0.5], [1, 0.5, 0, 0.5], [0.45, 0.5, 1, 0]],
+    [[0, 1, 0.5, 0.5], [0.5, 0.5, 1, 1], [0.5, 0.5, 0.5, 0]],
+    [[0, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 1]],
   ];
   letters.forEach((strokes, i) => {
     const letterPoint = (x, y) => [(i - 2) * 0.118 + (x - 0.5) * 0.059, 0.877 + y * 0.039];
     for (const [x, y, a, b] of strokes)
       rear.strip(m.chrome, [letterPoint(x, y), letterPoint(a, b)], 0.01, 0.004);
   });
-  // The Performance badge has a small fan of speed lines.
+  // The sport badge has a small fan of speed lines.
   rear.inset(m.piano, [[0.42, 0.705], [0.535, 0.705], [0.535, 0.668], [0.42, 0.668]]);
   for (let j = -2; j <= 2; j++)
     rear.strip(j === 0 ? m.redGlass : m.steel, [[0.425, 0.686 + 0.008 * j], [0.53, 0.686 + 0.002 * j]], 0.019, 0.0018);

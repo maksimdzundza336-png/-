@@ -3,8 +3,8 @@ import {
   oval, panel, pipe, range, sheet, sin, std, surface, textCenter, warp,
 } from './core.js';
 
-// Trafic Passenger, short wheelbase. Dimensions and axle stations come from the running gear.
-export function traficBody(body, shell, m, G, plateTexture) {
+// Renoir Cargo, short wheelbase. Dimensions and axle stations come from the running gear.
+export function vanBody(body, shell, m, G, plateTexture) {
   const { c, front, back, w, l, h, r } = G;
   const cabin = group(body),
     windows = group(body),
@@ -259,18 +259,18 @@ export function traficBody(body, shell, m, G, plateTexture) {
   box(tail, m.rubber, 0.113, 0.979, 2.502, 0.142, 0.063, 0.043, 0.014);
   box(tail, m.redGlass, -0.352, 1.823, 2.437, 0.351, 0.035, 0.036, 0.014);
   box(tail, m.brake, -0.352, 1.823, 2.456, 0.319, 0.021, 0.008);
-  const badge = cached('trafic-lettering', () => makeTex(512, 96, (ctx) => {
-    textCenter(ctx, 'T R A F I C', 256, 48, 78, 'Barlow', '#f1f3f6', 700);
+  const badge = cached('cargo-lettering', () => makeTex(512, 96, (ctx) => {
+    textCenter(ctx, c.short.toUpperCase().split('').join(' '), 256, 48, 78, 'Barlow', '#f1f3f6', 700);
   }));
   sheet(tail, std(0xffffff, 0.23, 0.54, { map: badge, alphaTest: 0.4 }), 0.524, 0.846, 2.497, 0.339, 0.064);
-  // Bevels catch the environment along both edges of the open rhombus.
+  // Chrome chevrons on the grille and back door.
   for (const s of sides) {
     const scale = s < 0 ? 1 : 0.58;
     const logo = group(s < 0 ? nose : tail, s < 0 ? 0 : -0.132, s < 0 ? 0.808 : 1.046, s < 0 ? -2.529 : 2.509);
     logo.scale.setScalar(scale);
-    for (const [radius, mat, d] of [[1, m.chrome, 0], [0.68, m.piano, 0.009], [0.53, m.chrome, 0.015], [0.41, m.piano, 0.02]]) {
-      panel(logo, mat, [[0, 0.145 * radius], [0.109 * radius, 0], [0, -0.145 * radius], [-0.109 * radius, 0]],
-        0.01, 0.004).position.z = s * d;
+    for (const y of [-0.046, 0.046]) {
+      panel(logo, m.chrome, [[-0.105, 0.085], [0, 0.003], [0.105, 0.085], [0.105, 0.042], [0, -0.04], [-0.105, 0.042]],
+        0.016, 0.004).position.set(0, y, s * 0.012);
     }
   }
 

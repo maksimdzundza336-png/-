@@ -4,6 +4,7 @@ import { language, setLanguage, t } from './i18n.js';
 
 const url = 'https://navbglsotxkcmfszhbst.supabase.co';
 const key = 'sb_publishable_k6SK7g4NiTOTs4M5z9uGmg_vJ02a2gf';
+const authSuffix = '@nohesi.app';
 const taken = 'This username is already taken. Use Log In instead.';
 const normalize = username => username.trim().toLowerCase();
 const expired = 'Log in again to sync.';
@@ -70,7 +71,7 @@ export function setupAccount(refresh, connect = supabase) {
     $('profileName').textContent = owner?.username || '';
     $('profileStats').textContent = t('Total distance') + ' · ' + (career.totalMeters / 1000).toFixed(2) + ' ' + t('km');
     const status = !navigator.onLine ? offline : dirty ? 'Sync pending' : 'Cloud Synced';
-    $('cloudStatus').textContent = busy ? '…' : t(problem || (reauth ? expired : owner ? status : ''));
+    $('cloudStatus').textContent = busy ? '…' : t(problem || (reauth ? expired : owner ? status : '')).replaceAll(authSuffix, '');
     $('cloudStatus').classList.toggle('warning', !!problem || reauth || !navigator.onLine);
     for (const b of dialog.querySelectorAll('button')) b.disabled = busy;
   }
@@ -152,7 +153,7 @@ export function setupAccount(refresh, connect = supabase) {
         if (exists === true) throw new Error(taken);
         if (exists !== false) throw new Error('Invalid username_exists response');
       }
-      const credentials = { email: username + '@nohesi.app', password };
+      const credentials = { email: username + authSuffix, password };
       const { data, error } = signup ? await db.auth.signUp(credentials) : await db.auth.signInWithPassword(credentials);
       if (error) throw error;
       if (signup && data.user?.identities?.length === 0) throw new Error(taken);

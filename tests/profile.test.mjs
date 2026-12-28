@@ -35,7 +35,7 @@ test('trip totals count each checkpoint once and survive restoring a save', () =
 test('language changes preserve original names and localize errors', () => {
   setLanguage('uk');
   assert.equal(language(), 'uk');
-  assert.equal(t('M340i'), 'M340i');
+  assert.equal(t('Vela 36'), 'Vela 36');
   assert.equal(t('Paint'), 'Колір');
   assert.equal(t('Incorrect username or password.'), 'Неправильне ім’я або пароль.');
   assert.equal(t('This username is already taken. Use Log In instead.'), 'Цей нікнейм уже зайнятий. Натисніть «Увійти».');

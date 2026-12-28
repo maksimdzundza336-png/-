@@ -1,4 +1,4 @@
-package com.nohesi.shutokospec;
+package com.velox.game;
 
 import android.view.View;
 import android.webkit.WebSettings;

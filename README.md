@@ -1,4 +1,4 @@
-# NO HESI · Shutoko Spec 2.0
+# VELOX
 
 A static WebGL2 driving game. Serve the repository root over HTTP with a current browser and hardware acceleration.
 
@@ -8,9 +8,15 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Open the root path on port 8000. GitHub Pages can serve the same files from the repository root without an install or build step. All module, font and image paths are relative. Three.js r174 and its addons are bundled locally in `js/engine.js`. See [third-party licenses](LICENSES.txt).
 
+## Android
+
+The [VELOX release](https://github.com/maksimdzundza336-png/-/releases/tag/VELOX) provides the debug APK after a successful build. It loads the same GitHub Pages game as the browser. The new package ID `com.velox.game` installs separately. Sync progress in your previous app before switching, then log in with the same account. Guest saves remain in the original app.
+
+The launcher, browser and home screen use `icon.png`. The Android build uses `velox.svg` if the PNG is absent.
+
 ## First drive
 
-Choose the M340i or 370Z, then select the route name above the car list to open **Session setup**. Change traffic settings there or while paused. At 0% density the road is clear. In two-way mode, opposing traffic occupies the left lanes.
+Choose the Aureld Vela 36 or Kuro Sazan, then select the route name above the car list to open **Session setup**. Change traffic settings there or while paused. At 0% density the road is clear. In two-way mode, opposing traffic occupies the left lanes.
 
 | Action | Keys |
 | --- | --- |

@@ -303,11 +303,12 @@ function electricDash(root, m) {
   return { dash, tablet, screen };
 }
 function drawTablet(screen, nav) {
+  const { brand, short } = config();
   const ctx = screen.image.getContext('2d');
   ctx.fillStyle = '#101721';
   ctx.fillRect(0, 0, 800, 465);
   ctx.drawImage(nav.image, 245, 0, 555, 385);
-  textCenter(ctx, 'T E S L A', 122, 47, 24, 'Inter', '#9fb4ca');
+  textCenter(ctx, brand.toUpperCase().split('').join(' '), 122, 47, 24, 'Inter', '#9fb4ca');
   textCenter(ctx, round(car.u * 3.6), 122, 151, 110, 'Inter', '#f7fbff');
   textCenter(ctx, t('KM/H'), 122, 224, 23, 'Inter', '#b9cada');
   textCenter(ctx, car.gear < 0 ? 'R' : 'D', 122, 309, 58, 'Inter', '#71c5ff');
@@ -316,7 +317,7 @@ function drawTablet(screen, nav) {
   ctx.fillRect(0, 385, 800, 8);
   ctx.fillStyle = regen ? '#6ee1ba' : '#6fbfff';
   ctx.fillRect(245, 385, regen ? -225 * ease(1, 20, car.u) : 555 * car.throttle, 8);
-  textCenter(ctx, 'MODEL  3', 122, 429, 24, 'Inter', '#d1deeb');
+  textCenter(ctx, short.toUpperCase(), 122, 429, 24, 'Inter', '#d1deeb');
   textCenter(ctx, t(regen ? 'REGEN' : 'DUAL MOTOR'), 517, 429, 24, 'Inter', regen ? '#6ee1ba' : '#adc7e4');
   screen.needsUpdate = true;
 }
@@ -438,8 +439,8 @@ function makeColumn(parent, m) {
   hoop(wheel, m.seam, 0, -0.008, 0.044, 0.066, 0.00088, 'z', 56);
   cyl(wheel, m.steel, 0, -0.008, 0.046, 0.028, 0.004, 'z', 38);
   cyl(wheel, m.black, 0, -0.008, 0.0485, 0.025, 0.003, 'z', 38);
-  for (let j = -1; j <= 1; j++)
-    box(wheel, m.strip, j * 0.009, -0.008, 0.05066, 0.0058, 0.026, 0.001).rotation.z = -0.39;
+  for (const side of [-1, 1])
+    box(wheel, m.strip, side * 0.008, -0.008, 0.05066, 0.0058, 0.028, 0.001).rotation.z = -0.6 * side;
   batch(wheel);
   return wheel;
 }
@@ -634,7 +635,7 @@ export function makeInterior() {
     batch(arm);
   }
   const mirror = group(root),
-    rear = new T.PerspectiveCamera(24, 4.18, 0.124, 1520);
+    rear = new T.PerspectiveCamera(24, 4.18, 0.08, 1520);
   const glass = new T.WebGLRenderTarget(416, 100, { type: halfFloat ? T.HalfFloatType : T.UnsignedByteType });
   box(mirror, m.black, 0, 0.101, -0.075, 0.041, 0.196, 0.054, 0.01);
   box(mirror, m.seam, 0, 0, -0.024, 0.364, 0.105, 0.047, 0.019, 3);
@@ -753,7 +754,7 @@ export function updateInterior(dt) {
     const a = b.rear,
       save = renderer.getRenderTarget();
     b.root.visible = false;
-    a.position.copy(model.root.localToWorld(V(0, config().H - 0.101, config().L * 0.49)));
+    a.position.copy(model.root.localToWorld(V(0, model.mounts.roof + 0.1, model.mounts.rear + 0.35)));
     a.up.set(0, 1, 0).applyQuaternion(model.root.quaternion);
     a.lookAt(model.root.localToWorld(V(0, 0.81, 23)));
     renderer.setRenderTarget(b.glass);

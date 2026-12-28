@@ -410,7 +410,7 @@ function openPanel(id, back = false) {
   };
   $('panelTitle').textContent = labels[id];
   $('panelOver').textContent =
-    id === 'results' ? 'Impact detected' : id === 'pause' ? config().brand + ' ' + config().name : 'Shutoko Spec';
+    id === 'results' ? 'Impact detected' : id === 'pause' ? config().brand + ' ' + config().name : 'VELOX';
   const p = $('panelContent'),
     f = $('panelFooter');
   let body = '',

@@ -1,5 +1,5 @@
-import { teslaEnds } from './tesla.js';
-import { traficBody } from './trafic.js';
+import { electricEnds } from './electric.js';
+import { vanBody } from './van.js';
 import {
   T,
   sign,
@@ -46,18 +46,18 @@ import {
   refine,
 } from './core.js';
 
-const zf8 = [5, 3.2, 2.14, 1.72, 1.314, 1, 0.823, 0.64];
-const amg9 = [5.354, 3.243, 2.252, 1.636, 1.211, 1, 0.865, 0.717, 0.601];
-const tiptronic = [4.714, 3.143, 2.106, 1.667, 1.285, 1, 0.839, 0.667];
+const auto8 = [5, 3.2, 2.14, 1.72, 1.314, 1, 0.823, 0.64];
+const auto9 = [5.354, 3.243, 2.252, 1.636, 1.211, 1, 0.865, 0.717, 0.601];
+const sport8 = [4.714, 3.143, 2.106, 1.667, 1.285, 1, 0.839, 0.667];
 
 // Metres, kg, N·m. Profile samples are torque fractions at crank rpm.
 // Cabin dimensions: windscreen bases, roof ends, nose height and roof width fraction.
 // style selects a family of grilles and lenses; id is the persistent garage key.
 export const cars = [
   {
-    brand: 'Bavaria',
-    name: 'M340i',
-    short: 'M340i',
+    brand: 'Aureld',
+    name: 'Vela 36',
+    short: 'Vela 36',
     price: 0,
     style: 0,
     sound: 'I6',
@@ -76,7 +76,7 @@ export const cars = [
     rim: 2,
     cabin: [-1, 1.54, -0.221, 0.795, 0.837, 0.684],
     sedan: true,
-    gears: zf8,
+    gears: auto8,
     fd: 2.81,
     limit: 7000,
     idle: 730,
@@ -99,9 +99,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Yokohama',
-    name: '370Z Fairlady',
-    short: '370Z',
+    brand: 'Kuro',
+    name: 'Sazan',
+    short: 'Sazan',
     price: 0,
     style: 6,
     sound: 'V6',
@@ -143,9 +143,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Bavaria',
-    name: 'M3 Competition',
-    short: 'M3 Comp',
+    brand: 'Aureld',
+    name: 'Vela R',
+    short: 'Vela R',
     price: 6200,
     style: 1,
     sound: 'I6',
@@ -164,7 +164,7 @@ export const cars = [
     rim: 2,
     cabin: [-0.955, 1.585, -0.205, 0.826, 0.831, 0.665],
     sedan: true,
-    gears: zf8,
+    gears: auto8,
     fd: 3.15,
     limit: 7300,
     idle: 840,
@@ -188,9 +188,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Bavaria',
-    name: 'M4 CSL',
-    short: 'M4 CSL',
+    brand: 'Aureld',
+    name: 'Vyr Coupe',
+    short: 'Vyr',
     price: 12500,
     style: 1,
     sound: 'I6',
@@ -208,7 +208,7 @@ export const cars = [
     paint: 6,
     rim: 1,
     cabin: [-0.98, 1.724, -0.218, 0.612, 0.809, 0.64],
-    gears: zf8,
+    gears: auto8,
     fd: 3.15,
     limit: 7350,
     idle: 890,
@@ -232,9 +232,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Bavaria',
-    name: 'M5 CS',
-    short: 'M5 CS',
+    brand: 'Aureld',
+    name: 'Arden XR',
+    short: 'Arden XR',
     price: 17400,
     style: 0,
     sound: 'V8',
@@ -253,7 +253,7 @@ export const cars = [
     rim: 0,
     cabin: [-0.99, 1.677, -0.196, 0.856, 0.855, 0.665],
     sedan: true,
-    gears: zf8,
+    gears: auto8,
     fd: 3.15,
     limit: 7200,
     idle: 760,
@@ -277,9 +277,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Bavaria',
-    name: 'M8 Competition',
-    short: 'M8 Comp',
+    brand: 'Aureld',
+    name: 'Ronel R',
+    short: 'Ronel R',
     price: 21000,
     style: 0,
     sound: 'V8',
@@ -297,7 +297,7 @@ export const cars = [
     paint: 8,
     rim: 3,
     cabin: [-0.862, 1.742, -0.052, 0.752, 0.799, 0.653],
-    gears: zf8,
+    gears: auto8,
     fd: 3.15,
     limit: 7200,
     idle: 760,
@@ -321,9 +321,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Affalterbach',
-    name: 'C63 S AMG',
-    short: 'C63 S',
+    brand: 'Arvion',
+    name: 'Cinder',
+    short: 'Cinder',
     price: 8400,
     style: 3,
     sound: 'V8',
@@ -342,7 +342,7 @@ export const cars = [
     rim: 2,
     cabin: [-0.905, 1.527, -0.134, 0.742, 0.816, 0.676],
     sedan: true,
-    gears: amg9,
+    gears: auto9,
     fd: 3.06,
     limit: 7050,
     idle: 810,
@@ -365,9 +365,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Affalterbach',
-    name: 'E63 S AMG',
-    short: 'E63 S',
+    brand: 'Arvion',
+    name: 'Ember 8',
+    short: 'Ember 8',
     price: 15200,
     style: 3,
     sound: 'V8',
@@ -386,7 +386,7 @@ export const cars = [
     rim: 2,
     cabin: [-1.065, 1.632, -0.166, 0.775, 0.854, 0.665],
     sedan: true,
-    gears: amg9,
+    gears: auto9,
     fd: 3.07,
     limit: 7050,
     idle: 750,
@@ -410,9 +410,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Affalterbach',
-    name: 'GT 63 S 4-Door',
-    short: 'GT 63 S',
+    brand: 'Arvion',
+    name: 'Lumen GT',
+    short: 'Lumen GT',
     price: 24700,
     style: 3,
     sound: 'V8',
@@ -431,7 +431,7 @@ export const cars = [
     rim: 1,
     cabin: [-0.908, 1.884, -0.108, 0.713, 0.814, 0.651],
     sedan: true,
-    gears: amg9,
+    gears: auto9,
     fd: 3.27,
     limit: 7100,
     idle: 800,
@@ -455,9 +455,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Ingolstadt',
-    name: 'RS6 Avant',
-    short: 'RS6 Avant',
+    brand: 'Vandor',
+    name: 'Rime Tour',
+    short: 'Rime Tour',
     price: 15800,
     style: 5,
     sound: 'V8',
@@ -476,7 +476,7 @@ export const cars = [
     rim: 3,
     cabin: [-1.08, 1.913, -0.242, 1.637, 0.846, 0.733],
     sedan: true,
-    gears: tiptronic,
+    gears: sport8,
     fd: 3.204,
     limit: 6850,
     idle: 740,
@@ -500,9 +500,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Ingolstadt',
-    name: 'RS7 Performance',
-    short: 'RS7',
+    brand: 'Vandor',
+    name: 'Skell S',
+    short: 'Skell S',
     price: 21000,
     style: 5,
     sound: 'V8',
@@ -521,7 +521,7 @@ export const cars = [
     rim: 2,
     cabin: [-1.06, 1.815, -0.191, 0.735, 0.811, 0.665],
     sedan: true,
-    gears: tiptronic,
+    gears: sport8,
     fd: 3.204,
     limit: 6900,
     idle: 740,
@@ -545,9 +545,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Stuttgart',
-    name: '911 GT3 RS',
-    short: 'GT3 RS',
+    brand: 'Zuffen',
+    name: 'Hauk R',
+    short: 'Hauk R',
     price: 39000,
     style: 2,
     sound: 'Flat-6',
@@ -589,9 +589,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Stuttgart',
-    name: '911 Turbo S',
-    short: 'Turbo S',
+    brand: 'Zuffen',
+    name: 'Hauk T',
+    short: 'Hauk T',
     price: 44600,
     style: 2,
     sound: 'Flat-6',
@@ -633,9 +633,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Yokohama',
-    name: 'GT-R R35 Nismo',
-    short: 'GT-R Nismo',
+    brand: 'Kuro',
+    name: 'Kage X',
+    short: 'Kage X',
     price: 29400,
     style: 4,
     sound: 'V6',
@@ -676,9 +676,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Aichi',
-    name: 'Supra MK5 Turbo',
-    short: 'Supra',
+    brand: 'Aoki',
+    name: 'Tsurugi',
+    short: 'Tsurugi',
     price: 6700,
     style: 7,
     sound: 'I6',
@@ -696,7 +696,7 @@ export const cars = [
     paint: 12,
     rim: 3,
     cabin: [-0.78, 1.437, -0.079, 0.583, 0.69, 0.592],
-    gears: zf8,
+    gears: auto8,
     fd: 3.154,
     limit: 7150,
     idle: 795,
@@ -719,9 +719,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Detroit',
-    name: 'Hellcat Widebody',
-    short: 'Hellcat',
+    brand: 'Irondale',
+    name: 'Raze Widebody',
+    short: 'Raze',
     price: 19200,
     style: 8,
     sound: 'SC V8',
@@ -763,9 +763,9 @@ export const cars = [
     ],
   },
   {
-    brand: "Sant'Agata",
-    name: 'Huracán Tecnica',
-    short: 'Huracán',
+    brand: 'Altovio',
+    name: 'Scoria',
+    short: 'Scoria',
     price: 56800,
     style: 9,
     sound: 'V10',
@@ -807,9 +807,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Maranello',
-    name: '488 Pista',
-    short: '488 Pista',
+    brand: 'Montelli',
+    name: 'Freccia',
+    short: 'Freccia',
     price: 65000,
     style: 10,
     sound: 'Italian V8',
@@ -852,9 +852,9 @@ export const cars = [
     ],
   },
   {
-    brand: 'Tesla',
-    name: 'Model 3 Performance',
-    short: 'Model 3',
+    brand: 'Voryn',
+    name: 'Flux S',
+    short: 'Flux S',
     price: 38000,
     style: 1,
     sedan: true,
@@ -888,14 +888,14 @@ export const cars = [
     weight: 0.48,
   },
   {
-    brand: 'Renault',
-    name: 'Trafic Passenger',
-    short: 'Trafic',
+    brand: 'Renoir',
+    name: 'Cargo',
+    short: 'Cargo',
     price: 3000,
     style: 0,
     van: true,
-    sound: 'dCi',
-    engine: '2.0L dCi Diesel',
+    sound: 'Diesel',
+    engine: '2.0L Turbo Diesel',
     hp: 170,
     nm: 380,
     drive: 'FWD',
@@ -932,19 +932,19 @@ cars.forEach((c, i) => (c.id = i));
 export const colors = [
   ['Mineral Graphite', 0x626e78],
   ['Midnight Sapphire', 0x19457e],
-  ['Isle of Man Green', 0x09684e],
+  ['Fjord Green', 0x09684e],
   ['Carbon Black', 0x21252b],
   ['Chalk White', 0xe1e1d7],
-  ['Rosso Corsa', 0xbd190e],
+  ['Signal Red', 0xbd190e],
   ['Glacier Silver', 0xb4bcc4],
   ['Solar Orange', 0xd86321],
-  ['Portimao Blue', 0x23598e],
+  ['Strait Blue', 0x23598e],
   ['Polar White', 0xeaeff3],
-  ['Nardo Grey', 0x90999c],
+  ['Quarry Grey', 0x90999c],
   ['Aventurine', 0x466760],
   ['Nitro Yellow', 0xe4ad15],
-  ['Plum Crazy', 0x663e77],
-  ['Verde Selvans', 0x759635],
+  ['Plum Mist', 0x663e77],
+  ['Fern Green', 0x759635],
 ];
 export const rims = [
   ['Satin Bronze', 0x997b56],
@@ -1097,7 +1097,7 @@ function layout(c) {
   const [windowFront, windowBack, roofFront, roofBack, nose, roofWidth] = c.cabin;
   const i = c.style,
     rs = i === 2,
-    nismo = i === 4,
+    kage = i === 4,
     sport = i === 5,
     sedan = !!c.sedan,
     midEngine = i >= 9;
@@ -1257,7 +1257,7 @@ function layout(c) {
 
   const aLine = (v) => lerp(windowFront, roofFront, v) - (c.electric ? 0.014 : 0.065) * sin(PI * v) + 0.048 * pow(v, 8);
   const cLine = (v) => lerp(windowBack, roofBack, v) + (c.electric ? 0.011 : rs || sport ? 0.111 : 0.157) * sin(PI * v);
-  const rearSet = (v) => (rs || sport ? 0.25 : nismo ? 0.196 : 0.23) * (1 - 0.66 * v);
+  const rearSet = (v) => (rs || sport ? 0.25 : kage ? 0.196 : 0.23) * (1 - 0.66 * v);
   const halfGlass = (z, v) =>
     lerp(width(z) * (midEngine ? 0.871 : 0.907), roofWidth * w, v) + 0.021 * sin(PI * v) - 0.008 * sqr(z - 0.28);
   const glassY = (z, v) =>
@@ -1269,7 +1269,7 @@ function layout(c) {
     i,
     midEngine,
     rs,
-    nismo,
+    kage,
     sport,
     sedan,
     front,
@@ -1307,7 +1307,7 @@ function coachwork(root, m, G) {
     i,
     midEngine,
     rs,
-    nismo,
+    kage,
     sport,
     sedan,
     w,
@@ -1379,7 +1379,7 @@ function coachwork(root, m, G) {
     surface(root, m.cf, 28, 2, (u, v, j, k) => rock(lerp(lz - 0.029, rz + 0.021, u), k + 2));
     pipe(
       root,
-      nismo ? m.caliper : m.piano,
+      kage ? m.caliper : m.piano,
       range(12, (k) => rock(lerp(lz, rz, k / 11), 3)),
       0.008,
     );
@@ -1435,7 +1435,7 @@ function coachwork(root, m, G) {
       ], 0.014, 0.003);
       warp(repeater, (z, y, d) => side(s, vz + z, y, 0.009 + d));
       pipe(root, m.blinker[s < 0 ? 0 : 1], [side(s, vz - 0.046, 0.739, 0.021), side(s, vz + 0.039, 0.738, 0.021)], 0.004);
-    } else if (i < 2 || rs || nismo) {
+    } else if (i < 2 || rs || kage) {
       let z = vz - 0.045;
       if (rs) z = back - lip - 0.12;
       const shape = rs
@@ -1553,9 +1553,9 @@ function coachwork(root, m, G) {
       0.0038,
       24,
     );
-    if (nismo || c.id === 11 || (i === 1 && !c.electric) || i === 8) {
+    if (kage || c.id === 11 || (i === 1 && !c.electric) || i === 8) {
       for (let j = 0; j < (rs ? 2 : 1); j++) {
-        const z = rs ? -1.556 + j * 0.23 : nismo ? -1.651 : -1.439;
+        const z = rs ? -1.556 + j * 0.23 : kage ? -1.651 : -1.439;
         surface(root, m.piano, 15, 6, (u, v) => {
           let pt = deck(z + 0.22 * v, s * (0.204 + 0.133 * u + 0.091 * v));
           pt[1] += 0.006 + 0.018 * sin(PI * v);
@@ -1883,14 +1883,13 @@ export function plateTexture(c, back = true) {
           ctx.fill();
         }
       } else {
-        textCenter(ctx, 'NO HESI', 252, 110, 98, 'Race', '#eceeea', 'italic 900');
-        textCenter(ctx, 'S H U T O K O    S P E C', 256, 185, 26, 'Inter', '#e7b630');
+        textCenter(ctx, 'VELOX', 252, 126, 117, 'Race', '#eceeea', 'italic 900');
       }
     }),
   );
 }
 function buildEnds(root, m, G) {
-  const { i, c, rs, nismo, sport, l, w, side, top, SX, Z, deck } = G;
+  const { i, c, rs, kage, sport, l, w, side, top, SX, Z, deck } = G;
   const ends = group(root),
     nose = group(ends),
     tail = group(ends),
@@ -2031,11 +2030,13 @@ function buildEnds(root, m, G) {
               a.fillStyle = '#14191e';
               a.fillRect(0, 0, 128, 128);
               a.translate(64, 64);
-              a.transform(1, 0, -0.3, 1, 0, 0);
-              for (let k = -1; k <= 1; k++) {
-                a.fillStyle = ['#eaeff1', '#84adc6', '#cc2924'][k + 1];
-                a.fillRect(k * 24 - 8, -33, 16, 66);
-              }
+              a.lineWidth = 17;
+              a.strokeStyle = '#f3f6fa';
+              a.beginPath();
+              a.moveTo(-45, -35);
+              a.lineTo(0, 32);
+              a.lineTo(45, -35);
+              a.stroke();
             }),
           ),
         }),
@@ -2061,7 +2062,7 @@ function buildEnds(root, m, G) {
       surface(fascia, m.cf, 60, 4, (u, v, j, k) => splitter(u, k));
       pipe(
         fascia,
-        nismo ? m.caliper : m.piano,
+        kage ? m.caliper : m.piano,
         range(53, (k) => splitter(k / 52, 2)),
         0.009,
         54,
@@ -2372,7 +2373,7 @@ function buildEnds(root, m, G) {
                     [0.649, 0.198],
                     [0.571, 0.235],
                   ]
-                : nismo
+                : kage
                   ? [
                       [0.585, 0.505],
                       [0.807, 0.501],
@@ -2420,7 +2421,7 @@ function buildEnds(root, m, G) {
               0.092,
               0.013,
             );
-            if (nismo)
+            if (kage)
               string(
                 m.drl,
                 mirror([
@@ -2485,7 +2486,7 @@ function buildEnds(root, m, G) {
                 [0.481, 0.432],
                 [0.337, 0.436],
               ]
-            : nismo
+            : kage
               ? [
                   [0.477, 0.191],
                   [0.524, 0.312],
@@ -2513,7 +2514,7 @@ function buildEnds(root, m, G) {
                       [0.305, 0.47],
                     ];
           const full = opening.concat(opening.map(([x, y]) => [-x, y]).reverse());
-          const depth = nismo || sport ? 0.07 : 0.066;
+          const depth = kage || sport ? 0.07 : 0.066;
           face(m.void, full, depth, 0.012, 0.018);
           face(
             grille,
@@ -2614,15 +2615,7 @@ function buildEnds(root, m, G) {
               }
             }
             if (s === -1) {
-              for (let k = 0; k < 3; k++)
-                box(
-                  fascia,
-                  [m.steel, m.chrome, m.caliper][k],
-                  ...at(s * (0.27 + k * 0.018), 0.662, 0.108),
-                  0.013,
-                  0.027,
-                  0.005,
-                ).rotation.z = -0.31;
+              string(m.caliper, [[-0.311, 0.679], [-0.287, 0.646], [-0.263, 0.679]], 0.108, 0.006);
               box(fascia, m.chrome, ...at(s * 0.348, 0.662, 0.108), 0.052, 0.018, 0.006);
             }
           }
@@ -2656,8 +2649,8 @@ function buildEnds(root, m, G) {
           }
           badge(0, 0.626, 0.1, 2.28);
         }
-        if (nismo || sport) {
-          if (nismo) {
+        if (kage || sport) {
+          if (kage) {
             for (const s of [-1, 1])
               string(
                 m.steel,
@@ -2672,8 +2665,8 @@ function buildEnds(root, m, G) {
               );
             badge(0, 0.568, 0.104, 1.3);
           } else {
-            for (let k = -1.5; k < 2; k++)
-              hoop(fascia, m.chrome, ...at(k * 0.067, 0.573, 0.125), 0.047, 0.006, 'z', 26);
+            for (const x of [-0.062, 0.062])
+              string(m.chrome, [[x - 0.058, 0.612], [x, 0.534], [x + 0.058, 0.612]], 0.125, 0.009);
             for (let k = 0; k < 4; k++)
               string(
                 m.piano,
@@ -2724,10 +2717,10 @@ function buildEnds(root, m, G) {
             continue;
           }
           const dy = H - 0.855,
-            dx = sport ? 0.09 : pick ? -0.023 : i === 3 ? 0.032 : nismo ? 0.069 : 0;
+            dx = sport ? 0.09 : pick ? -0.023 : i === 3 ? 0.032 : kage ? 0.069 : 0;
           const mir = (pts) => pts.map(([x, y]) => [s * (x + (dx * (0.875 - x)) / 0.469), y + dy]);
           const outline = mir(
-            nismo
+            kage
               ? [
                   [0.462, 0.723],
                   [0.805, 0.774],
@@ -2770,7 +2763,7 @@ function buildEnds(root, m, G) {
             0.002,
             0.009,
           );
-          if (!nismo)
+          if (!kage)
             string(
               m.chrome,
               mir([
@@ -2794,7 +2787,7 @@ function buildEnds(root, m, G) {
             hoop(lamp, m.chrome, 0, 0, -0.027, 0.045, 0.003, 'z', 24);
             hoop(lamp, m.blackGlass, 0, 0, -0.036, 0.032, 0.005, 'z', 24);
             oval(lamp, m.beam, 0, 0.006, -0.035, 0.03, 0.021, 0.011);
-            if (!sport && i !== 3 && !nismo) {
+            if (!sport && i !== 3 && !kage) {
               const yy = 0.604 + k * 0.004;
               const d =
                 c.id === 0
@@ -2885,7 +2878,7 @@ function buildEnds(root, m, G) {
               0.119,
               0.009,
             );
-          } else if (i === 3 || nismo) {
+          } else if (i === 3 || kage) {
             if (c.id === 8) {
               string(
                 m.drl,
@@ -3023,7 +3016,7 @@ function buildEnds(root, m, G) {
           hoop(lamp, m.tail, 0, 0, 0.044, 0.102, 0.014, 'z', 40);
           hoop(lamp, m.brake, 0, 0, 0.041, 0.067, 0.018, 'z', 40);
           cyl(lamp, m.blinker[s < 0 ? 0 : 1], 0, 0, 0.043, 0.043, 0.014, 'z', 30);
-        } else if (nismo) {
+        } else if (kage) {
           face(
             m.piano,
             mir([
@@ -3435,7 +3428,7 @@ function buildEnds(root, m, G) {
         for (let j = 0; j < (sport || rs || i >= 6 || c.id === 0 ? 1 : 2); j++) {
           const x = s * (c.id === 11 ? 0.088 : sport ? 0.619 : i >= 6 || c.id === 0 ? 0.632 : 0.521 + j * 0.159);
           const pt = at(x, 0.251, 0.069);
-          const radial = nismo ? 0.079 : rs ? 0.08 : 0.071;
+          const radial = kage ? 0.079 : rs ? 0.08 : 0.071;
           if (sport || i === 3 || i === 8 || c.id === 0) {
             const size = sport ? 0.145 : i === 3 ? 0.082 : 0.121,
               sy = sport ? 0.073 : 0.052;
@@ -3493,7 +3486,7 @@ function buildEnds(root, m, G) {
           );
         const label = lit(0xffffff, 0.8, {
           transparent: true,
-          map: cached('label' + i, () =>
+          map: cached('label' + c.id, () =>
             makeTex(256, 64, (a) => {
               textCenter(
                 a,
@@ -3515,7 +3508,7 @@ function buildEnds(root, m, G) {
   // Wrap the side corners of head and tail lamps onto the fenders
   for (let s of [-1, 1])
     for (let a of [-1, 1]) {
-      if (((rs || i >= 6) && a === -1) || nismo || i === 10 || i === 8) continue;
+      if (((rs || i >= 6) && a === -1) || kage || i === 10 || i === 8) continue;
       fascia = a === 1 ? tail : nose;
       const y0 = a < 0 ? top(-l) - 0.093 : top(l) - 0.094;
       const coords = (u, v) => {
@@ -3548,7 +3541,7 @@ function buildEnds(root, m, G) {
     for (const s of [-1, 1]) box(fascia, m.piano, s * 0.461, 0.873, l - 0.224, 0.084, 0.203, 0.118, 0.015);
     box(fascia, m.paint, 0, 0.978, l - 0.18, 1.495, 0.071, 0.346, 0.032, 3).rotation.x = -0.127;
     box(fascia, m.cf, 0, 1.016, l - 0.041, 1.439, 0.036, 0.102, 0.017).rotation.x = -0.216;
-  } else if (c.id === 11 || nismo || c.id === 16) {
+  } else if (c.id === 11 || kage || c.id === 16) {
     const y = c.id === 16 ? 1.086 : rs ? 1.388 : 1.241,
       z = l - 0.21;
     for (const s of [-1, 1]) {
@@ -3653,7 +3646,7 @@ function tireMap() {
         c.fillStyle = grad;
         c.fillRect(0, 0, w, h);
         for (let j = 0; j < 2; j++) {
-          textCenter(c, 'P I L O T     S P O R T   4 S', j * 1024 + 278, 66, 39, 'Inter', '#34383b', 850);
+          textCenter(c, 'V E L O X     G R I P    X', j * 1024 + 278, 66, 39, 'Inter', '#34383b', 850);
           textCenter(c, '295 / 30  ZR 21    102 Y     EXTRA LOAD', j * 1024 + 784, 66, 20, 'Inter', '#373a3d');
           for (let k = 0; k < 9; k++) {
             c.fillStyle = '#32353a';
@@ -3844,8 +3837,8 @@ function wheelAssembly(c, m) {
       cyl(spin, m.void, x, y, 0.141, 0.012, 0.009, 'z', 12);
       cyl(spin, m.steel, x, y, 0.147, 0.008, 0.011, 'z', 6);
     }
-  for (let k = 0; k < 3; k++)
-    box(spin, [m.chrome, m.steel, m.caliper][k], 0.011 * (k - 1), 0, 0.155, 0.008, 0.021, 0.003).rotation.z = -0.256;
+  for (const side of [-1, 1])
+    box(spin, m.chrome, 0.008 * side, 0, 0.155, 0.006, 0.028, 0.003).rotation.z = -0.6 * side;
   for (let j = 0; j < 48; j++) {
     let a = (j * TAU) / 48;
     const slot = box(spin, m.void, 0.352 * cos(a), 0.352 * sin(a), 0.098, 0.013, 0.006, 0.065);
@@ -3938,7 +3931,7 @@ export function buildCar(c, appearance) {
     G = layout(c),
     shadow = contactShadow(root, c);
   applyFinish({ m, appearance }, c);
-  const van = c.van && traficBody(body, shell, m, G, plateTexture);
+  const van = c.van && vanBody(body, shell, m, G, plateTexture);
   if (!van) {
     coachwork(shell, m, G);
     batch(shell);
@@ -3946,13 +3939,13 @@ export function buildCar(c, appearance) {
   const { cabin, windows } = van || greenhouse(body, m, G);
   const seating = frontSeats(cabin, m, G);
   const { pods, pipes, fascia, nose, tail, wing } = van || (c.electric
-    ? teslaEnds(body, m, G, plateTexture)
+    ? electricEnds(body, m, G, plateTexture)
     : buildEnds(body, m, G));
   const wheels = [],
     { hub, rotor } = wheelAssembly(c, m);
   const lowTire = cyl(null, m.rubber, 0, 0, 0, c.r, 0.274, 'x', 24);
   // Render just the bonnet surface from this mount, without the closed body shell.
-  const hood = surface(body, m.paint, 24, 32, (u, v) =>
+  const hood = surface(root, m.paint, 24, 32, (u, v) =>
     G.deck(lerp(-G.l, van ? -1.78 : -1, u), 2 * v - 1));
   hood.visible = false;
   const cast = reflectedCar(root, fascia, m, G);

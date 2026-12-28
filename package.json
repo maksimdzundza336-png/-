@@ -1,5 +1,5 @@
 {
-    "name": "no-hesi-shutoko-spec",
+    "name": "velox",
     "private": true,
     "dependencies": {
         "@capacitor/core": "6.2.1",
