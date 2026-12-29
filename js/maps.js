@@ -64,7 +64,13 @@ import {
 
 import { bays, gasBays, islands, pillars, pumps, fuelLanes, shops } from './services.js';
 import { period, underpasses, paved, rightEdge, dividerWidth, pullOff, plazaHalfLength, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
-/* ── SKY ── */
+/* ── ROAD TEXTURES ── */
+function roadTexture(width, height, draw) {
+  const map = makeTex(width, height, draw, false, true);
+  const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+  map.anisotropy = min(maxAnisotropy, navigator.maxTouchPoints ? 4 : 8);
+  return map;
+}
 // Tileable asphalt aggregate, slopes (RG), dry roughness (B) and water depth.
 function surfMaps() {
   if (texCache.roadmaps) return texCache.roadmaps;
@@ -88,8 +94,18 @@ function surfMaps() {
     }
   };
   for (let f = 4; f <= 1024; f *= 2) octave(f, 0.47 * pow(f / 4, -0.37), wet);
-  for (let f = 8; f <= 1024; f *= 2) octave(f, 0.19 * pow(f / 16, -0.09), h);
-  for (let i = 0; i < n * n; i++) h[i] += pow(rand(), 5) * 0.17 - 0.06;
+  for (let f = 8; f <= n; f *= 2) octave(f, 0.08 + 0.16 * smooth(min(1, f / 384)), h);
+  // Broken mineral faces and pits span a few texels. Wrap their edges before taking derivatives.
+  for (let i = 0; i < h.length; i++) {
+    const r = rand();
+    h[i] += (r - 0.5) * 0.12 - 0.034;
+    if (r > 0.94 || r < 0.05) {
+      const chip = r > 0.5 ? 0.22 : -0.21;
+      h[i] += chip;
+      h[(i & -n) | ((i + 1) & (n - 1))] += chip * 0.57;
+      h[(i + n) & (h.length - 1)] += chip * 0.43;
+    }
+  }
   const albedo = new Uint8ClampedArray(n * n * 4),
     normal = new Uint8ClampedArray(n * n * 4),
     mask = new Uint8ClampedArray(n * n * 4);
@@ -103,18 +119,19 @@ function surfMaps() {
       albedo[k + 1] = l;
       albedo[k + 2] = l + 4;
       albedo[k + 3] = 255;
-      normal[k] = 128 + (h[y * n + ((x + 1) & j)] - h[y * n + ((x - 1) & j)]) * 235;
-      normal[k + 1] = 128 + (h[((y + 1) & j) * n + x] - h[((y - 1) & j) * n + x]) * 235;
-      normal[k + 2] = 255 * (0.79 + 0.35 * val);
+      const dx = h[y * n + ((x + 1) & j)] - h[y * n + ((x - 1) & j)];
+      const dy = h[((y + 1) & j) * n + x] - h[((y - 1) & j) * n + x];
+      normal[k] = 128 + dx * 201;
+      normal[k + 1] = 128 + dy * 201;
+      normal[k + 2] = 255 * (0.71 - 0.24 * val + 0.14 * (abs(dx) + abs(dy)));
       normal[k + 3] = 255;
       mask[k] = 255 * (wet[i] + 0.466);
       mask[k + 1] = 255 * lerp(0.45, 0.05, ease(0.476, 0.635, wet[i] + 0.466));
       mask[k + 2] = rand() * 255;
       mask[k + 3] = 255;
     }
-  const toTex = (arr) => makeTex(n, n, (a) => a.putImageData(new ImageData(arr, n, n), 0, 0), false, true);
+  const toTex = (arr) => roadTexture(n, n, (a) => a.putImageData(new ImageData(arr, n, n), 0, 0));
   const maps = { albedo: toTex(albedo), slopes: toTex(normal), depth: toTex(mask) };
-  for (let t of Object.values(maps)) t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   texCache.roadmaps = maps;
   return maps;
 }
@@ -122,7 +139,7 @@ function surfMaps() {
 // polished wheel paths. Wrap the brush strokes across both atlas boundaries.
 function roadWear() {
   return cached('roadWear', () =>
-    makeTex(
+    roadTexture(
       768,
       1536,
       (p, w, h) => {
@@ -130,6 +147,18 @@ function roadWear() {
         p.fillStyle = '#000';
         p.fillRect(0, 0, w, h);
         p.scale(w / 14.8, h / 60);
+        // Polish two soft tracks per lane beneath the individual tyre streaks.
+        for (let lane = 0; lane < 4; lane++) {
+          const left = lane * 3.7;
+          const band = p.createLinearGradient(left, 0, left + 3.7, 0);
+          for (const path of [0.28, 0.72]) {
+            band.addColorStop(path - 0.13, '#000');
+            band.addColorStop(path, '#006600');
+            band.addColorStop(path + 0.13, '#000');
+          }
+          p.fillStyle = band;
+          p.fillRect(left, 0, 3.7, 60);
+        }
         p.lineCap = 'round';
         function trace(path, width, color) {
           p.lineWidth = width;
@@ -165,11 +194,10 @@ function roadWear() {
           trace(path, 0.024, '#ff0000ca');
         }
       },
-      false,
-      true,
     ),
   );
 }
+/* ── SKY ── */
 // Horizon atlas with three scales of offices, apartments and harbor facilities.
 function tokyo() {
   return cached('metropolis', () =>
@@ -573,26 +601,30 @@ function roadShader(R) {
  vec2 p=tx;
  p.y+=floor((eye.y-p.y)/8640.+.5)*8640.;
  float along=p.y,x=p.x;
- vec2 g0=p*vec2(.214,.143);
- vec2 g1=p*vec2(.868,.686)+37.2;
+ // Each longitudinal period divides the 8640 m loop, including the water and crack masks.
+ vec2 g0=p/vec2(4.8,7.2);
+ vec2 g1=p/vec2(1.2,1.5)+37.2;
  vec3 grit=texture2D(albedo,g1).rgb;
  vec3 large=texture2D(albedo,g0).rgb;
- vec3 water=texture2D(depth,p*vec2(.095,.074)).rgb;
+ vec3 water=texture2D(depth,p/vec2(10.5,13.5)).rgb;
  vec2 wear=texture2D(wearMap,p/vec2(14.8,60.)+vec2(.5,0.)).rg;
  float wd=water.r;
  vec3 grain=texture2D(slopes,g0).rgb;
- float dryRough=clamp(grain.b-.19*wear.g,.5,.93);
+ float worn=wear.g*(1.-smoothstep(7.1,7.4,abs(x)));
+ float dryRough=clamp(grain.b-.26*worn,.42,.93);
  float rough=mix(dryRough,water.g,wetness)*(1.-.33*wear.r);
- rough+=wetness*(.129*(large.r-.44)-.151*smoothstep(.49,.7,wd)-.137*wear.g);
+ rough+=wetness*(.129*(large.r-.44)-.151*smoothstep(.49,.7,wd)-.14*worn);
  rough=clamp(rough,.05,.849);
  float puddles=wetness*smoothstep(.377,.67,wd);
  float s1=wrap(x,3.7);
- float worn=soft((abs(s1)-1.02+(wd-.47)*.25)/.386);
- float asphalt=max(.22,.125+.972*grit.r+.927*large.r);
- asphalt*=(1.-.156*worn-.49*wear.r-.21*wear.g)*(.939+.147*wd);
+ float asphalt=max(.22,.16+.79*grit.r+1.02*large.r);
+ asphalt*=(1.-.38*worn-.49*wear.r)*(.95+.11*wd);
  float edge=abs(x),dash=abs(wrap(along,15.));
- float aa=min(.196,fwidth(x)*.505+.002),da=min(1.17,fwidth(p.y)*.55+.01);
- float mid=stripe(s1,.082,aa)*(1.-smoothstep(3.006-da,3.006+da,dash));
+ float aa=clamp(fwidth(x)*.42,.002,.14),span=fwidth(along);
+ float da=clamp(span*.5,.01,3.);
+ // Resolve six metres of paint per 15 m repeat, averaging only subpixel dashes.
+ float dashed=mix(stripe(dash,3.,da),.4,smoothstep(6.,15.,span));
+ float mid=stripe(s1,.082,aa)*dashed;
  float plaza=abs(wrap(along-1872.,2160.));
  bool fuel=abs(wrap(along-1872.,4320.))<216.;
  float divider=1.-smoothstep(80.,144.,plaza);
@@ -619,9 +651,11 @@ function roadShader(R) {
   }
  }
  float textureWear=mix(1.,.66+.34*smoothstep(.12,.48,grit.r),1.-smoothstep(19.,48.,dist));
- float marker=stripe(curb-7.775,.049,aa)*stripe(wrap(along+1.39,5.),.112,da);
- float bridge=stripe(wrap(along,72.),.054,da*1.52);
- float crack=texture2D(depth,p*vec2(.149,.032)).b;
+ // Thin markings lose coverage as a pixel spans more road.
+ float coverage=1./da;
+ float marker=stripe(curb-7.775,.049,aa)*stripe(wrap(along+1.39,5.),.112,da)*min(1.,.112*coverage);
+ float bridge=stripe(wrap(along,72.),.054,da)*min(1.,.054*coverage);
+ float crack=texture2D(depth,p/vec2(6.7,32.)).b;
  float join=stripe(abs(wrap(x+crack*.052,3.7))-1.815,.014,aa);
  vec3 road=vec3(.062,.075,.088)*asphalt*(1.-.44*puddles)*(1.-.1*join);
  if(laneDistance<1.8)road=mix(road,vec3(.03,.33,.235),.62);
@@ -630,7 +664,7 @@ function roadShader(R) {
  road=mix(road,vec3(.966,.477,.044),yellow*enamel);
  // Narrow concrete drainage channel and expansion joints inside the curb.
  float gutter=stripe(curb-8.29,.086,aa);
- float joint=stripe(wrap(along,4.),.018,da)*(1.-smoothstep(18.,42.,dist));
+ float joint=stripe(wrap(along,4.),.018,da)*min(1.,.018*coverage)*(1.-smoothstep(18.,42.,dist));
  road=mix(road,vec3(.145,.149,.151)*(.59+large.r)*(1.-.78*joint),gutter);
  road=mix(road,vec3(.038,.038,.041),bridge*.795);
  float t=passage;
@@ -663,7 +697,7 @@ function roadShader(R) {
  vec3 normalRoad=normalize(vec3(tilt.x,1.,-tilt.y));
  vec3 sun=normalize(vec3(mix(.17,-.43,step(1.5,region)),.079+day*.32,-1.));
  float shine=pow(max(0.,dot(reflect(-v,normalRoad),sun)),mix(152.,39.,rough));
- col+=tint*nearLight*night*(.008+.021*worn)*(.26+large.r+grit.r)*(1.+tilt.y*2.);
+ col+=tint*nearLight*night*(.009+.035*worn)*(1.4-rough)*(.29+large.r+grit.r)*(1.+tilt.y*2.);
  col+=(day*vec3(.961,.846,.628)+dusk*vec3(.54,.213,.068))*(1.-t)*shine*(1.-rough)*(.59+.8*grit.r);
  col+=marker*vec3(2.3,1.06,.279)*(.17+hit);
  float fres=pow(1.-max(.0,v.y),4.);
@@ -671,7 +705,7 @@ function roadShader(R) {
    vec2 slope=((grain.rg-.5)*1.15+(texture2D(slopes,g1).rg-.5)*.51)*(1.-.58*puddles);
    float rr=rough*.73;
    vec3 reflected=mirrorAt(wp,slope,rr);
-   vec3 hazeSpec=min(reflected,vec3(2.73))*(.087+.43*fres)*(.49+.55*puddles)*(.4+.95*large.r);
+   vec3 hazeSpec=min(reflected,vec3(2.73))*(.09+.48*fres)*(.5+.55*puddles+.21*worn)*(.44+.88*large.r);
    col+=hazeSpec*wetness*(1.-.42*beads-.28*wear.r);
    // Analytical GGX lobe around the line of street lamps, with anisotropic wet streaks.
    float eyeH=max(.37,eye.z);
