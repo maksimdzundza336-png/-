@@ -3889,35 +3889,42 @@ function reflectedCar(root, fascia, m, G) {
 }
 // A feathered footprint with denser contact at the tyres follows the road frame,
 // independent of sprung body roll and paint reflections.
-function contactShadow(root, c) {
+function contactShadow(root, { c, w, rs, front, back }) {
+  const track = w - (rs ? 0.157 : 0.146);
+  const width = c.W + 1.04, length = c.L + 1.2;
   const map = cached('contact-' + c.id, () =>
     makeTex(
       192,
       384,
       (ctx, w, h) => {
-        ctx.filter = 'blur(12px)';
-        ctx.fillStyle = 'rgba(0,0,0,.80)';
+        // Work in metres so the falloff and tyre patches stay consistent across models.
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(w / width, h / length);
+        ctx.filter = 'blur(11px)';
+        ctx.fillStyle = 'rgba(0,0,0,.55)';
         ctx.beginPath();
-        ctx.roundRect(27, 43, w - 54, h - 86, 29);
+        ctx.roundRect(-c.W / 2 + 0.12, -c.L / 2 + 0.2, c.W - 0.24, c.L - 0.4, 0.36);
         ctx.fill();
         ctx.filter = 'none';
-        const track = (c.W / 2 - (c.style === 2 ? 0.157 : 0.146)) / (c.W * 1.36);
-        for (const x of [0.5 - track, 0.5 + track])
-          for (const z of [c.ax - c.wb / 2, c.ax + c.wb / 2]) {
-            const y = h * (0.5 + z / (c.L * 1.24));
-            const contact = ctx.createRadialGradient(x * w, y, 6, x * w, y, 21);
+        for (const x of [-track, track])
+          for (const z of [front, back]) {
+            ctx.save();
+            ctx.translate(x, z);
+            ctx.scale(1, 1.3);
+            const contact = ctx.createRadialGradient(0, 0, 0.065, 0, 0, 0.28);
             contact.addColorStop(0, '#000');
-            contact.addColorStop(0.38, 'rgba(0,0,0,.89)');
+            contact.addColorStop(0.38, 'rgba(0,0,0,.72)');
             contact.addColorStop(1, 'rgba(0,0,0,0)');
             ctx.fillStyle = contact;
-            ctx.fillRect(x * w - 21, y - 21, 42, 42);
+            ctx.fillRect(-0.28, -0.28, 0.56, 0.56);
+            ctx.restore();
           }
       },
       false,
     ),
   );
   const mat = new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, color: 0x000000, opacity: 0.84 });
-  const o = sheet(root, mat, 0, 0.014, 0, c.W * 1.36, c.L * 1.24);
+  const o = sheet(root, mat, 0, 0.014, 0, width, length);
   o.rotation.x = -PI / 2;
   o.renderOrder = -1;
   return o;
@@ -3929,7 +3936,7 @@ export function buildCar(c, appearance) {
     shell = group(body);
   const m = carMaterials(c),
     G = layout(c),
-    shadow = contactShadow(root, c);
+    shadow = contactShadow(root, G);
   applyFinish({ m, appearance }, c);
   const van = c.van && vanBody(body, shell, m, G, plateTexture);
   if (!van) {

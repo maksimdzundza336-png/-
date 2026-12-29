@@ -1053,21 +1053,30 @@ function trafficMaterial(R) {
 function contactShadows(root) {
   const mat = shader(
     `
+ attribute vec4 footprint;
  varying vec2 q;
+ varying vec4 dims;
  void main(){
-  q=uv*2.-1.;
-  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+  dims=footprint;
+  q=position.xz*(2.*dims.xy+vec2(1.04,1.2));
+  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(q.x,.015,q.y,1.);
  }`,
     `
  varying vec2 q;
+ varying vec4 dims;
  void main(){
-  vec2 pos=abs(q);
-  vec2 edge=max(pos-vec2(.39,.52),vec2(0.));
-  float penumbra=1.-smoothstep(.02,.46,length(edge));
-  float chassis=1.-smoothstep(.05,.26,length(edge));
-  vec2 wheel=(pos-vec2(.54,.466))*vec2(5.5,7.);
-  float contact=1.-smoothstep(.17,1.,length(wheel));
-  gl_FragColor=vec4(.001,.002,.004,min(.96,.53*penumbra+.28*chassis+.38*contact));
+  vec2 edge=max(abs(q)-dims.xy+vec2(.18,.28),vec2(0.));
+  float body=.56*(1.-smoothstep(.03,.65,length(edge)));
+  float dz=abs(abs(q.y)-dims.z);
+  if(dims.z==0.){
+   // Match the two cab and three trailer axles at both geometry detail levels.
+   vec2 cab=abs(q.y-mix(vec2(1.136-dims.y,-2.36),vec2(1.318-dims.y,-2.436),dims.w));
+   vec3 trailer=abs(q.y-mix(vec3(3.255,4.47,5.518),vec3(3.33,4.429,5.514),dims.w));
+   dz=min(min(cab.x,cab.y),min(trailer.x,min(trailer.y,trailer.z)));
+  }
+  float dx=abs(q.x)-dims.x+mix(.1625,.126,dims.w);
+  float contact=1.-smoothstep(.2,1.,length(vec2(dx,dz)*vec2(3.8,2.9)));
+  gl_FragColor=vec4(.001,.002,.004,mix(body,.87,contact));
  }`,
     {},
     {
@@ -1080,6 +1089,7 @@ function contactShadows(root) {
     },
   );
   const plane = new T.PlaneGeometry(1, 1).rotateX(-PI / 2);
+  plane.setAttribute('footprint', new T.InstancedBufferAttribute(new Float32Array(fleetCapacity * 4), 4).setUsage(T.DynamicDrawUsage));
   const shadows = new T.InstancedMesh(plane, mat, fleetCapacity);
   shadows.instanceMatrix.setUsage(T.DynamicDrawUsage);
   shadows.frustumCulled = false;
@@ -1105,7 +1115,7 @@ export function makeFlow() {
     mesh.frustumCulled = false;
     root.add(mesh);
     mesh.count = 0;
-    return { tint, state, mesh };
+    return { tint, state, mesh, near: i >= 6 };
   });
   const colors = [0x151c29, 0x17433f, 0xabb9c3, 0x555e70, 0xaa1825, 0x194b89, 0xad7450, 0xeae9e3, 0x929da6].map((k) =>
     C(k),
@@ -1116,18 +1126,18 @@ export function makeFlow() {
     colors,
     scratch: new T.Object3D(),
     shadowMatrix: new T.Matrix4(),
-    shadowScale: V(),
     lightPosition: V(),
     shadows: contactShadows(root),
     rear: billboards(root, maxTraffic * 6),
   };
 }
 export function updateFleet(reverseView) {
-  const { layers, colors, scratch: dummy, rear, shadows, shadowMatrix, shadowScale, lightPosition } = world.fleet;
+  const { layers, colors, scratch: dummy, rear, shadows, shadowMatrix, lightPosition } = world.fleet;
   const brake = C(0xff0b0c),
     amber = C(0xff970f),
     driving = C(0xcadfff),
     blue = C(0x2585ff);
+  const footprints = shadows.geometry.attributes.footprint;
   shadows.count = 0;
   for (let k of layers) k.mesh.count = 0;
   function place(b, L, i, p, type) {
@@ -1144,9 +1154,8 @@ export function updateFleet(reverseView) {
       }
     }
     L.mesh.setMatrixAt(i, dummy.matrix);
-    shadowMatrix.copy(dummy.matrix).scale(shadowScale.set(type.w * 1.63, 1, type.l * 1.28));
-    shadowMatrix.elements[13] += 0.015;
-    shadows.setMatrixAt(shadows.count++, shadowMatrix);
+    footprints.setXYZW(shadows.count, type.w / 2, type.l / 2, b.kind === 4 ? 0 : type.wb / 2, L.near ? 1 : 0);
+    shadows.setMatrixAt(shadows.count++, dummy.matrix);
     return true;
   }
   // Share the fleet's detailed models and shadows without adding parked cars to the driving AI.
@@ -1211,7 +1220,7 @@ export function updateFleet(reverseView) {
     k.mesh.instanceMatrix.needsUpdate = k.tint.needsUpdate = k.state.needsUpdate = true;
   }
   shadows.visible = shadows.count > 0;
-  shadows.instanceMatrix.needsUpdate = true;
+  shadows.instanceMatrix.needsUpdate = footprints.needsUpdate = true;
   rear.send();
 }
 
