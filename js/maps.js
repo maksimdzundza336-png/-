@@ -380,39 +380,66 @@ function towerTexture() {
     ),
   );
 }
-function makeSky() {
-  const mat = shader(
+// Linear lighting and visibility for the seven presets in weather.js.
+const lighting = [
+  { exposure: 1.06, horizon: C(0x516681), density: 0.0045, fill: 1.04, key: 0.72 }, // Rain
+  { exposure: 1.10, horizon: C(0x394c6a), density: 0.0032, fill: 0.88, key: 1.12 }, // Midnight
+  { exposure: 0.98, horizon: C(0x384963), density: 0.0067, fill: 0.94, key: 0.48 }, // Storm
+  { exposure: 1.00, horizon: C(0x697b90), density: 0.0165, fill: 1.18, key: 0.52 }, // Fog
+  { exposure: 0.86, horizon: C(0xffb97f), density: 0.0028, fill: 1.59, key: 3.46 }, // Sunset
+  { exposure: 1.03, horizon: C(0x87799b), density: 0.0036, fill: 1.32, key: 1.37 }, // Twilight
+  { exposure: 0.81, horizon: C(0xc2dff5), density: 0.0021, fill: 2.22, key: 4.08 }, // Day
+];
+
+// Capture the same sky at the target weather, independent of transient lightning and tunnel light.
+export function skyMaterial(capture = false) {
+  const { daylight = 0, sunset = 0, fog = 0, twilight = 0, storm = 0, wet = 0 } = capture ? weather[prefs.weather] : {};
+  return shader(
     vWorld,
     `varying vec3 wp;varying vec2 tx;
  uniform sampler2D cities;uniform sampler2D clouds;
- uniform float dusk,storm,time,studio,lightning,day,mist,twilight,region;
+ uniform float dusk,storm,time,studio,lightning,day,mist,twilight,region,rain,capture;
+ uniform vec3 horizonTint;
  void main(){
  vec3 d=normalize(wp-cameraPosition);float y=d.y/max(.01,length(d.xz));
  float a=atan(d.z,d.x)*.15915494+.5;
+ if(capture>.5 && y<-.06){
+   vec3 ground=vec3(.024,.03,.045)*(.65+1.9*day);
+   gl_FragColor=vec4(mix(ground,horizonTint,exp((y+.06)*6.)*(.45+.45*rain)),1.);
+   return;
+ }
  vec2 wind=vec2(time*.001,0.);
  vec2 p=d.xz/(max(y,.0)*1.65+.062)*.103;
  float noise=texture2D(clouds,p+wind).r*.62+texture2D(clouds,p*1.84-wind).r*.27+texture2D(clouds,p*3.73).r*.11;
  float halo=exp(-abs(y)*8.);
  float horizon=exp(-abs(y)*17.);
- float cloudBank=smoothstep(.36-.085*storm,.63,noise);
- vec3 cloudCol=mix(vec3(.004,.011,.037),vec3(.082,.172,.341),exp(-abs(y)*4.3));
- cloudCol*=mix(.48,1.21,cloudBank);
- cloudCol*=1.-.42*storm;
- cloudCol+=vec3(.105,.051,.023)*cloudBank*halo*(1.+storm);
- vec3 night=cloudCol+vec3(.055,.028,.022)*halo;
- if(region<.5)night+=vec3(.163,.076,.046)*horizon*(.7+.3*sin(a*50.265));
- float pacific=step(1.5,region)*(1.-studio);
- vec3 sunDir=normalize(vec3(mix(.17,-.43,pacific),.079+day*.32,-1.));
- float intensity=max(0.,dot(d,sunDir));
- vec3 gold=mix(vec3(.222,.253,.543),vec3(1.43,.434,.194),exp(-abs(y)*3.))*mix(.67,1.47,noise);
- gold+=vec3(1.,.48,.21)*(pow(intensity,24.)+1.32*pow(intensity,584.)+5.*pow(intensity,13876.));
- vec3 sunset=mix(vec3(.055,.052,.205),vec3(.524,.305,.539),exp(-abs(y)*6.))*mix(.51,1.32,noise);
- sunset+=vec3(.816,.197,.093)*exp(-abs(y-.042)*14.)*(1.13-.62*cloudBank);
- gold+=vec3(.64,.298,.103)*pow(intensity,6.)*(1.-cloudBank);
- vec3 noon=mix(vec3(.09,.421,.984),vec3(.93,1.24,1.49),exp(-abs(y)*2.4));
- noon+=vec3(1.,.93,.85)*(.4*pow(intensity,16.)+16.*pow(intensity,16000.)+smoothstep(.56,.71,noise));
- vec3 c=mix(night,gold,dusk);
- c=mix(mix(c,sunset,twilight*(1.-studio)),noon,day*(1.-studio));
+ float cloudBank=smoothstep(.4-.06*rain*(1.-studio)-.065*storm,.65,noise);
+ // Uniform branches skip the other presets' scattering and disc calculations.
+ vec3 c;
+ if(day>.5){
+   float sun=max(0.,dot(d,normalize(vec3(region>1.5?-.43:.17,.399,-1.))));
+   c=mix(vec3(.034,.20,.67),vec3(.82,1.08,1.39),exp(-abs(y)*4.4));
+   c+=vec3(1.,.93,.85)*(.35*pow(sun,16.)+16.*pow(sun,16000.)+.78*smoothstep(.56,.71,noise));
+ }else if(twilight>.5){
+   c=mix(vec3(.055,.052,.205),vec3(.524,.305,.539),exp(-abs(y)*6.))*mix(.51,1.32,noise);
+   c+=vec3(.816,.197,.093)*exp(-abs(y-.042)*14.)*(1.13-.62*cloudBank);
+ }else{
+   c=mix(vec3(.004,.011,.037),vec3(.082,.172,.341),exp(-abs(y)*4.3));
+   c*=mix(.48,1.21,cloudBank)*(1.-.42*storm);
+   c+=vec3(.105,.051,.023)*cloudBank*halo*(1.+storm)+vec3(.055,.028,.022)*halo;
+   if(region<.5)c+=vec3(.163,.076,.046)*horizon*(.7+.3*sin(a*50.265));
+   float moon=max(0.,dot(d,normalize(vec3(-.436,.162,-1.))));
+   c+=vec3(.54,.72,1.)*(.14*pow(moon,32.)+3.6*smoothstep(.99988,.99997,moon))*(1.-.94*rain)*(1.-cloudBank)*(1.-studio);
+   if(dusk>.001){
+     float sun=max(0.,dot(d,normalize(vec3(region>1.5?-.43:.17,.079,-1.))));
+     vec3 gold=mix(vec3(.16,.21,.52),vec3(1.43,.434,.194),exp(-abs(y)*3.6))*mix(.67,1.47,noise);
+     gold+=vec3(1.,.48,.21)*(pow(sun,24.)+1.32*pow(sun,584.)+5.*pow(sun,13876.));
+     gold+=vec3(.64,.298,.103)*pow(sun,6.)*(1.-cloudBank);
+     c=mix(c,gold,dusk);
+   }
+ }
+ // A warm low scattering band sits above the cooler distance haze.
+ c+=vec3(.34,.135,.048)*exp(-abs(y-.045)*21.)*(dusk+.45*twilight+.17*(1.-day))*(1.-studio);
  c*=1.-.33*studio;
  c+=lightning*vec3(.32,.43,.54)*(.3+noise);
  if(region<.5||studio>.5){
@@ -432,9 +459,6 @@ function makeSky() {
    }
  }else{
    // Ray / sea plane intersection. Compress the ripples into the horizon.
-   vec3 moon=normalize(vec3(-.436,.162,-1.));
-   float glow=max(0.,dot(d,moon));
-   c+=vec3(.68,.88,1.)*(.36*pow(glow,48.)+5.6*pow(glow,7200.))*max(0.,1.-dusk-day);
    if(y<0.){
     vec2 q=d.xz*(cameraPosition.y+19.)/max(.0001,-d.y)+cameraPosition.xz;
     float swell=texture2D(clouds,q*vec2(.0013,.0048)+wind*7.).r;
@@ -446,23 +470,25 @@ function makeSky() {
     c=mix(c,ocean,smoothstep(.0,.023,-y));
    }
  }
- c=mix(c,vec3(.137,.176,.22),mist*(1.-studio)*(.65+.35*halo));
+ float veil=mix(.69*horizon,.57+.43*halo,mist);
+ c=mix(c,horizonTint,veil*(1.-studio));
  gl_FragColor=vec4(c,1.);}`,
     {
-      day: 0,
-      mist: 0,
-      twilight: 0,
-      region: 0,
+      day: daylight, mist: fog, twilight, dusk: sunset, storm, rain: wet,
+      region: capture ? prefs.map : 0,
+      horizonTint: lighting[prefs.weather].horizon,
       cities: tokyo(),
       clouds: surfMaps().depth,
-      dusk: 0,
-      storm: 0,
       time: 0,
-      studio: 1,
+      studio: capture ? 0 : 1,
+      capture: +capture,
       lightning: 0,
     },
     { depthTest: true, depthWrite: false, side: T.BackSide, fog: false },
   );
+}
+function makeSky() {
+  const mat = skyMaterial();
   const dome = mesh(scene, new T.SphereGeometry(1768, 45, 22), mat);
   dome.renderOrder = 190;
   dome.frustumCulled = false;
@@ -1932,6 +1958,7 @@ function changeRegion(set) {
   set.region = prefs.map;
   set.R.region.value = prefs.map;
 }
+const overhead = V(0.18, 1, -0.23), tunnelTint = C(0x533322), tunnelLight = C(0xffb378), solar = C(0xffac60), canopy = C(0xecf6ff);
 function updateRoute(dt, reverse = false) {
   const b = world,
     s = toStation(car.s),
@@ -2007,17 +2034,10 @@ function updateRoute(dt, reverse = false) {
   }
   b.lightning = max(0, b.lightning - dt * 2.45);
   const bolt = storm * pow(b.lightning, 1.5) * (0.62 + 0.38 * cos(b.lightning * 16)) * (1 - underground);
-  const fovFog =
-    0.0037 + 0.016 * mist - 0.0014 * day + 0.00094 * rain + 0.0027 * storm - 0.00093 * dusk + 0.00115 * underground;
-  R.fog.value
-    .set(0x364a61)
-    .lerp(C(0x29364c), storm)
-    .lerp(C(0xf9ad77), dusk)
-    .lerp(C(0x687481), mist)
-    .lerp(C(0x6b6790), twilight)
-    .lerp(C(0xe0f4ff), day)
-    .lerp(C(0x512b19), underground);
-  R.fade.value = fovFog;
+  const preset = lighting[prefs.weather];
+  renderer.toneMappingExposure = lerp(preset.exposure, 1.08, underground);
+  R.fog.value.copy(preset.horizon).lerp(tunnelTint, underground);
+  R.fade.value = preset.density + 0.00115 * underground;
   R.lightning.value = bolt;
   R.player.value.copy(pos);
   R.forward.value.copy(dir);
@@ -2043,7 +2063,7 @@ function updateRoute(dt, reverse = false) {
     obs[index] = vehicle;
   }
   scene.fog.color.copy(R.fog.value);
-  scene.fog.density = fovFog;
+  scene.fog.density = R.fade.value;
   sky.dome.position.copy(cam.position);
   sky.mat.uniforms.studio.value = 0;
   sky.mat.uniforms.time.value = elapsed;
@@ -2052,6 +2072,8 @@ function updateRoute(dt, reverse = false) {
   sky.mat.uniforms.lightning.value = bolt;
   const uniforms = sky.mat.uniforms;
   uniforms.region.value = prefs.map;
+  uniforms.horizonTint.value = preset.horizon;
+  uniforms.rain.value = wetness;
   uniforms.day.value = day;
   uniforms.mist.value = mist;
   uniforms.twilight.value = twilight;
@@ -2060,33 +2082,28 @@ function updateRoute(dt, reverse = false) {
   sky.group.visible = prefs.map === 0 && underground < 0.54 && !mist;
   const pulse = 0.5 + 0.5 * cos(((s - 21) * TAU) / 36);
   const pulse2 = 0.5 + 0.5 * cos(((s - 21) * TAU) / 12);
-  const warmth = lerp(0.54 - 0.46 * cos((s - 21) * 0.0218166), 1, underground);
   const spot = lerp(pulse, pulse2, underground);
-  lights.hemi.color.set(0x99b4dc).lerp(C(0xffc38d), dusk).lerp(C(0xffa570), underground);
-  lights.hemi.intensity = 0.736 + 0.993 * dusk + bolt * 5.5;
-  lights.key.color.set(0xcbe4ff).lerp(C(0xffac5c), warmth);
-  lights.key.intensity = 0.694 + 2.95 * spot + 0.854 * dusk + 1.89 * underground;
-  lights.key.position.set(6 * sin((s * PI) / 36), 8, -11 * sin(((s - 21) * TAU) / 36));
-  lights.rim.color.set(0x9dadcb).lerp(C(0xffb764), dusk).lerp(C(0xff9950), underground);
-  lights.rim.intensity = 1.03 + dusk * 3.06 + bolt * 3;
+  const lamps = spot * (1 - day) * (1 - 0.72 * dusk);
+  lights.hemi.color.set(day ? 0xc4dfff : twilight ? 0xa79aea : 0x9dbbea).lerp(solar, dusk * 0.46).lerp(tunnelLight, underground);
+  lights.hemi.intensity = lerp(preset.fill, 1.13, underground) + bolt * 4.4;
+  // Keep the key aligned with the sun or moon. Passing lamps modulate the rim instead.
+  const key = lights.key.position;
+  const sunlight = max(day, dusk);
+  key.set(lerp(-0.436, prefs.map === 2 ? -0.43 : 0.17, sunlight), lerp(0.162, day ? 0.399 : 0.079, sunlight), -1);
+  key.normalize().lerp(overhead, underground);
+  lights.key.color.set(day ? 0xfff1d5 : 0xc2dcff).lerp(solar, dusk).lerp(tunnelLight, underground);
+  lights.key.intensity = lerp(preset.key, 2.2 + 1.7 * spot, underground);
+  lights.rim.color.set(0xb2c8f3).lerp(solar, dusk).lerp(tunnelLight, underground);
+  lights.rim.intensity = 0.91 + 1.65 * lamps + 0.53 * day + dusk + bolt * 2.6;
   lights.rim.position.set(-3, 4, 8);
-  scene.environmentIntensity = [1.18, 1.09, 1, 0.88][tier] * (0.79 + 0.49 * spot + 0.59 * dusk + day * 1.12);
-  if (day && underground < 0.98) {
-    lights.key.color.set(0xfff1d5);
-    lights.key.position.set(prefs.map === 2 ? -7 : 4, 12, -14);
-    lights.key.intensity = 3.86;
-    lights.hemi.intensity = 2.63;
-    lights.rim.intensity = 2.47;
-  }
-  if (twilight) lights.hemi.color.set(0x8676fd);
+  scene.environmentIntensity = [1.18, 1.09, 1, 0.88][tier] * lerp(0.91 + 0.28 * lamps + 0.24 * dusk + day * 0.41, 0.55, underground);
   if (car.x > 8.5) {
     const lightsAbove = ease(8.5, 13, car.x) * ease(82, 42, abs(pullOff(car.s).offset));
     lights.hemi.intensity += 1.38 * lightsAbove;
     lights.key.intensity += 1.72 * lightsAbove;
-    lights.key.color.lerp(C(0xecf6ff), lightsAbove);
+    lights.key.color.lerp(canopy, lightsAbove);
   }
   // Project the current light into road coordinates once per frame. Keep the cheap contact projection on Low.
-  const key = lights.key.position;
   const sx = -(key.x * f.cos + key.z * f.sin) / key.y;
   const sz = (key.z * f.cos - key.x * f.sin) / key.y;
   lights.key.target.position.copy(model.root.position);
@@ -2107,7 +2124,6 @@ function updateRoute(dt, reverse = false) {
       u.carLight.value[i].set(d.brake > 0 ? 1 : 0, d.dir, sx * d.type.h, sz * d.type.h);
     }
   }
-  scene.environmentRotation.y = f.heading + 0.2 * sin((s * TAU) / 72);
   model.m.paint.envMapIntensity = model.m.paint.userData.finishIntensity * (0.86 + 0.49 * spot);
   model.m.glass.envMapIntensity = 0.88 + 0.27 * spot + 0.16 * wetness;
   film.uniforms.rain.value = rain * (0.69 + storm * 0.517);
