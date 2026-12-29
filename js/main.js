@@ -49,7 +49,7 @@ import { prefs, config, tcModes, career, bank, recordTrip } from './career.js';
 import { measureMounts, mountFender, avoidRail } from './camera.js';
 import { DT, pullOff, lanes, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 import { isFuelLane } from './services.js';
-import { surfMaps, toStation, makeSky, makeRoute, updateRoute } from './maps.js';
+import { skyMaterial, toStation, makeSky, makeRoute, updateRoute } from './maps.js';
 import {
   makeFlow,
   updateFleet,
@@ -106,42 +106,24 @@ let probes = {},
   scaleFactor = 1;
 function probe(studio) {
   const id = studio ? 'box' : 'open';
-  const key = studio ? id : `road-${prefs.map}-${prefs.weather}-${prefs.quality}`;
+  const size = !studio && prefs.quality >= 2 ? 128 : 256;
+  const key = studio ? id : `road-${prefs.map}-${prefs.weather}-${size}`;
   if (probes[id]?.texture.name === key) return probes[id].texture;
-  const { daylight = 0, sunset = 0, twilight = 0, fog = 0, wet = 0, storm = 0 } = weather[prefs.weather];
+  const { daylight = 0, sunset = 0, fog = 0 } = weather[prefs.weather];
   if (!pmrem) pmrem = new T.PMREMGenerator(renderer);
   const rig = new T.Scene(),
     rand = randomSeed(777);
-  const dome = shader(
+  const dome = studio ? shader(
     `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    `varying vec3 v; uniform sampler2D clouds; uniform float bay,day,gold,blue,haze,rain,squall,coast;
+    `varying vec3 v;
  void main(){vec3 d=normalize(v);float y=d.y;
  vec3 c=mix(vec3(.028,.051,.09),vec3(.38,.5,.70),pow(1.-abs(y),3.4));
  c+=vec3(.09,.12,.18)*smoothstep(.55,1.,y);
  if(y<0.)c=mix(vec3(.038,.043,.05),vec3(.148,.168,.20),pow(1.+y,6.));
  if(y>.0)c+=vec3(.73,.82,1.)*pow(max(0.,dot(d,normalize(vec3(.61,.46,-.12)))),10.);
- if(bay<.5){
-  float horizon=exp(-abs(y)*4.4);
-  vec3 sky=mix(vec3(.014,.029,.069),vec3(.23,.33,.52),horizon);
-  sky=mix(sky,vec3(.035,.036,.14)+vec3(.48,.23,.34)*horizon,blue);
-  sky=mix(sky,vec3(.069,.098,.29)+vec3(1.6,.505,.13)*horizon,gold);
-  sky=mix(sky,mix(vec3(.19,.46,1.06),vec3(1.5,1.89,2.12),horizon),day);
-  sky=mix(sky,vec3(.18,.23,.31),.8*haze)*(1.-.32*squall);
-  vec3 sun=normalize(vec3(mix(.17,-.43,coast),.079+day*.32,-1.));
-  float mu=max(0.,dot(d,sun));
-  sky+=(vec3(1.,.42,.13)*gold+vec3(1.,.94,.82)*day)*(2.3*pow(mu,23.)+26.*pow(mu,630.));
-  vec2 uv=d.xz*.103/(max(y,0.)*1.65+.062);
-  float cloud=smoothstep(.32,.68,texture2D(clouds,uv).r*.68+texture2D(clouds,uv*1.84).r*.32);
-  sky=mix(sky,sky*vec3(.53,.61,.72)+vec3(.13,.16,.2)*(.4+day),cloud*(.51+.42*rain));
-  sky+=vec3(.39,.16,.056)*exp(-abs(y)*19.)*(1.-day)*(1.-coast);
-  vec3 ground=vec3(.028,.034,.041)*(.65+1.85*day)+sky*horizon*(.15+.42*rain);
-  c=mix(ground,sky,smoothstep(-.065,.01,y));
- }
  gl_FragColor=vec4(c,1.);}`,
-    { clouds: surfMaps().depth, bay: studio ? 1 : 0, day: daylight, gold: sunset, blue: twilight, haze: fog,
-      rain: wet, squall: storm, coast: prefs.map === 2 ? 1 : 0 },
-    { depthWrite: false },
-  );
+    {}, { depthWrite: false, side: T.BackSide },
+  ) : skyMaterial(true);
   const sphere = mesh(rig, new T.SphereGeometry(49, 28, 18), dome);
   sphere.renderOrder = -2;
   const ks = [lit(0x0a0f1a), lit(0x223141), lit(0x10171b), lit(0x43556a)];
@@ -211,8 +193,7 @@ function probe(studio) {
   batch(rig);
   rig.add(sphere);
   // Keep only the current driving probe and the studio probe resident.
-  const size = !studio && prefs.quality >= 2 ? 128 : 256;
-  const rt = pmrem.fromScene(rig, studio ? 0.003 : 0.001 + 0.032 * fog, 0.1, 90, { size });
+  const rt = pmrem.fromScene(rig, studio ? 0.003 : 0.032 * fog, 0.1, 90, { size });
   rt.texture.name = key;
   probes[id]?.dispose();
   probes[id] = rt;
@@ -1024,8 +1005,7 @@ function drawScene(dt = 0, first = false) {
     // The camera looks down its local -Z axis, including during view transitions.
     const reverseView = cam.matrixWorld.elements[10] < 0;
     updateRoute(dt, reverseView);
-    const { daylight = 0, fog = 0, twilight = 0 } = weather[prefs.weather];
-    renderer.toneMappingExposure = 1.065 - 0.18 * dusk - 0.23 * daylight + 0.06 * twilight + 0.05 * underground;
+    const { daylight = 0, fog = 0 } = weather[prefs.weather];
     bloom.threshold = 1.68 + 1.32 * daylight + 0.68 * dusk;
     bloom.strength = [0.24, 0.21, 0.17, 0][prefs.quality] + 0.04 * fog + 0.03 * wetness - 0.06 * daylight;
     model.shafts.visible = prefs.quality < 3 && !daylight;
