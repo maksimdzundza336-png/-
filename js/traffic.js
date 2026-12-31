@@ -99,6 +99,8 @@ function nearbyGeometry(i) {
     dark = mat(2, 0x11141a),
     rubber = mat(2, 0x16191e),
     metal = mat(2, 0x9099a3),
+    disc = mat(3, 0xa2a4a7),
+    caliper = mat(2, sport ? 0xf32c18 : suv ? 0xc8983e : 0x893027),
     black = mat(2, 0x030507),
     plastic = mat(2, 0x343944);
   const tail = mat(4),
@@ -516,23 +518,23 @@ function nearbyGeometry(i) {
       const radius = R * (sport ? 0.735 : suv ? 0.621 : truck ? 0.603 : 0.683);
       cyl(root, rubber, off, R, z, R, 0.211, 'x', 22);
       cyl(root, shadow, off + s * 0.111, R, z, radius, 0.012, 'x', 21);
-      cyl(root, metal, off + s * 0.115, R, z, radius * 0.758, 0.01, 'x', 18);
+      cyl(root, disc, off + s * 0.115, R, z, radius * 0.805, 0.01, 'x', 18);
       hoop(root, chrome, off + s * 0.127, R, z, radius, 0.011, 'x', 24, TAU, 4);
       cyl(root, dark, off + s * 0.124, R, z, radius * 0.254, 0.058, 'x', 12);
       cyl(root, chrome, off + s * 0.153, R, z, radius * 0.177, 0.009, 'x', 10);
       if (!truck) {
-        box(root, sport ? red : steel, off + s * 0.122, R, z + radius * 0.599, 0.018, radius * 0.86, radius * 0.267);
+        box(root, van ? steel : caliper, off + s * 0.122, R, z + radius * 0.611, 0.015, radius * 0.81, radius * 0.295);
         for (let k = 0; k < 5; k++) {
           const a = (k * TAU) / 5;
           const bolt = cyl(root, metal, off + s * 0.156, R + 0.045 * cos(a), z + 0.045 * sin(a), 0.008, 0.01, 'x', 6);
           bolt.userData.axle = [z, R, s];
         }
       }
-      const spokes = [7, 6, 5, 6, 9, 10][i];
+      const spokes = [9, 7, 5, 6, 9, 10][i];
       for (let j = 0; j < spokes; j++) {
         const a = (j * TAU) / spokes,
           pt = (d, t) => [off + s * (0.131 + d * 0.009), R + d * radius * cos(t), z + d * radius * sin(t)];
-        const part = beam(root, van || truck ? steel : chrome, pt(0.145, a), pt(0.978, a + 0.094), 0.022, sport ? 0.023 : 0.038);
+        const part = beam(root, van || truck ? steel : chrome, pt(0.145, a), pt(0.978, a + 0.12), 0.018, sport ? 0.021 : 0.029);
         part.userData.axle = [z, R, s];
         if (sport || suv) {
           const fork = beam(root, steel, pt(0.47, a + 0.031), pt(0.98, a - 0.152), 0.017, 0.019);
@@ -908,7 +910,7 @@ function trafficMaterial(R) {
   const mat = shader(
     `attribute vec3 tint;attribute float modeId;attribute vec4 bodyColor;attribute vec4 state;attribute vec3 axle;
  varying vec3 localPt;varying float patrol;
- varying vec3 wp,nrm,baseColor,shade;varying vec4 status;varying float kind;varying vec2 tx;
+ varying vec3 wp,nrm,shade;varying vec4 status;varying float kind;varying vec2 tx;
  void main(){mat4 object=modelMatrix*instanceMatrix;
   vec3 coord=position,nor=normal;
   if(abs(axle.z)>.5){
@@ -919,13 +921,13 @@ function trafficMaterial(R) {
   }
   vec4 w=object*vec4(coord,1.);
   wp=w.xyz;localPt=coord;nrm=mat3(object)*nor;shade=tint;status=state;kind=modeId;tx=uv;
-  baseColor=bodyColor.rgb;patrol=bodyColor.w;
+  patrol=bodyColor.w;
   gl_Position=projectionMatrix*viewMatrix*w;
  }`,
     wetLighting +
       `
- varying vec3 nrm,baseColor,shade;varying vec4 status;varying float kind;
- uniform sampler2D license,highrise,policeSign;
+ varying vec3 nrm,shade;varying vec4 status;varying float kind;
+ uniform sampler2D license,highrise;
  varying vec3 localPt;varying float patrol;
  // Isotropic GGX with Schlick Fresnel and joint Smith visibility. The
  // finite width of the road lights sets a floor on apparent roughness.
@@ -938,12 +940,6 @@ function trafficMaterial(R) {
    float Vis=.5/max(.001,mix(2.*nl*nv,nl+nv,alpha));
    float F=.04+.96*pow(clamp(1.-dot(v,h),0.,1.),5.);
    return min(D*Vis*F*nl,2.5);
- }
- // The flake pattern stays attached to the panel through turns.
- float paintFlake(vec3 p){
-   p=fract(floor(p*103.)*vec3(.1031,.103,.0973));
-   p+=dot(p,p.yzx+33.33);
-   return fract((p.x+p.y)*p.z);
  }
  void main(){
  if(kind>15.5 && patrol<.5)discard;
@@ -965,10 +961,7 @@ function trafficMaterial(R) {
  li+=vec3(1.,1.17,1.312)*hit*2.471;
  vec3 spec=lamp*(.172+shine*.58)*pow(max(dot(l,r),.0),24.)*light;
  float ambientOcclusion=.344+.656*smoothstep(.03,.744,localPt.y);
- vec3 pigment=baseColor;
- if(kind<.5){ ${patrolPaint} }
- vec3 paint=pigment*(li*(.442+.253*n.y))+.021*li*(.32+.38*n.y);
- paint*=1.-.72*fresnel;
+ // Paint is rendered by fleetPaint. Only glass and bright trim need these reflections.
  float band=soft((r.y-.061)*19.);
  vec3 sky=mix(vec3(.095,.177,.298),vec3(.53,.81,1.26),day);
  sky=mix(sky,vec3(1.13,.484,.224),dusk)*(1.-tunnel);
@@ -976,7 +969,7 @@ function trafficMaterial(R) {
  if(d<68.&&(kind<1.5||(kind>14.5&&kind<15.5))){
    float dist=1.-smoothstep(47.,68.,d);
    vec2 skyUV=vec2(fract(atan(r.z,r.x)*.15915494+.5),.148+r.y*1.45);
-   vec4 building=texture2D(highrise,skyUV,kind<.5?1.15:.26);
+   vec4 building=texture2D(highrise,skyUV,.26);
    vec3 city=sky*(exp(-abs(r.y)*3.71)+max(.0,r.y)*.85);
    city=mix(city,building.rgb*1.17,building.a);
    float topLight=mix(8.24,5.56,tunnel);
@@ -993,23 +986,21 @@ function trafficMaterial(R) {
      +spec+vec3(.054,.067,.113)*max(0.,r.y),dist);
    float coat=coatHighlight(n,v,l,fy,mix(.137,.096,wetness));
    reflections+=lamp*coat*dist*(.34+1.22*light);
-   if(kind<.5){
-     float sheen=pow(max(0.,dot(r,l)),7.);
-     vec3 pearl=mix(vec3(.35,.46,.68),sqrt(pigment),.68);
-     paint+=pearl*(.084*li*shine+.24*lamp*sheen)*dist;
-     if(d<13.){
-       float flakes=smoothstep(.84,1.,paintFlake(localPt));
-       paint+=flakes*(1.-smoothstep(3.,13.,d))*(.023*li+.14*sheen*lamp);
-     }
-   }
  }
- vec3 c=paint+reflections*(1.+.29*wetness);
- if(kind>.5)c=li*vec3(.005,.014,.022)+reflections*vec3(.69,.91,1.04)*(.92+1.1*fresnel);
- if(kind>1.5)c=shade*li*.544;
+ vec3 c=shade*li*.544;
+ if(kind<1.5)c=li*vec3(.004,.009,.015)+reflections*vec3(.74,.89,1.)*(.72+1.33*fresnel+.12*wetness);
+ if(kind>2.5&&kind<3.5){
+   float radius=length(tx-.5);
+   c*=.43+.62*smoothstep(.18,.24,radius)+.085*sin(radius*94.);
+ }
  c*=ambientOcclusion;
- if(kind>3.5)c=vec3(2.68,.021,.009)*(1.+3.42*status.x);
- if(kind>4.5)c=vec3(.11,.002,.003)+vec3(7.1,.19,.042)*status.x;
- if(kind>5.5)c=vec3(5.3,6.42,8.4);
+ if(kind>3.5)c=vec3(2.32,.014,.025)*(1.+3.65*status.x);
+ if(kind>4.5)c=vec3(.12,.002,.003)+vec3(12.4,.16,.045)*status.x;
+ if(kind>5.5)c=vec3(5.5,6.38,7.85)*(1.-day*.49*(1.-tunnel));
+ if(kind>3.5&&kind<6.5&&d<12.){
+   float rib=abs(fract(localPt.x*42.)-.5);
+   c*=1.+(.095-.45*smoothstep(.33,.46,rib))*(1.-smoothstep(4.,12.,d));
+ }
  if(kind>6.5)c=vec3(1.,.328,.019)*mix(.079,5.718,kind<7.5?status.y:status.z);
  if(kind>8.5)c=texture2D(license,tx).rgb*(.38+.31*hit);
  if(kind>9.5)c=vec3(2.29,.718,.167);
@@ -1131,12 +1122,10 @@ export function makeFlow() {
     rear: billboards(root, maxTraffic * 6),
   };
 }
+const brake = C(0xff1018), amber = C(0xff970f), driving = C(0xd6e8ff), blue = C(0x2585ff);
 export function updateFleet(reverseView) {
   const { layers, colors, scratch: dummy, rear, shadows, shadowMatrix, lightPosition } = world.fleet;
-  const brake = C(0xff0b0c),
-    amber = C(0xff970f),
-    driving = C(0xcadfff),
-    blue = C(0x2585ff);
+  const visibility = 1 - world.R.day.value * (1 - world.R.tunnel.value) * 0.8 - dusk * 0.27;
   const footprints = shadows.geometry.attributes.footprint;
   shadows.count = 0;
   for (let k of layers) k.mesh.count = 0;
@@ -1208,9 +1197,9 @@ export function updateFleet(reverseView) {
           .applyMatrix4(dummy.matrix);
         let flash = blink && s === b.indicator * b.dir;
         let col = flash ? amber : seeingBack ? brake : driving;
-        let intensity = flash ? 0.78 : seeingBack ? (b.brake > 0 ? 0.78 : 0.395) : 0.83;
-        const glow = intensity * (1 - dusk * 0.48) * (1 + wetness * 0.16);
-        rear.add(v.x, v.y, v.z, col, glow, radius, radius * 0.58);
+        const intensity = flash ? 0.78 : seeingBack ? (b.brake > 0 ? 0.88 : 0.28) : 0.77;
+        const glow = intensity * visibility * (1 + wetness * 0.16);
+        rear.add(v.x, v.y, v.z, col, glow, radius, radius * 0.42);
         if (abs(gap) < 90 && prefs.quality < 2) rear.add(v.x, v.y, v.z, col, glow * 0.41, radius * 1.57, radius * 0.106);
       }
     }
