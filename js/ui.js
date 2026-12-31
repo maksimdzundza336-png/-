@@ -350,6 +350,7 @@ const keysHelp = [
   ['Paddles down / up', 'Q E'],
   ['Cycle camera', 'C'],
   ['Choose view', '1 – 7'],
+  ['Rotate camera', 'Drag'],
   ['Look behind', 'Hold V'],
   ['Flash high beams', 'F'],
   ['Hazard lights', 'Z'],

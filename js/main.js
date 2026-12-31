@@ -28,6 +28,7 @@ import {
   exp,
   floor,
   group,
+  hypot,
   lerp,
   lit,
   max,
@@ -46,7 +47,7 @@ import {
 } from './core.js';
 import { cars, buildCar, applyFinish } from './cars.js';
 import { prefs, config, tcModes, career, bank, recordTrip } from './career.js';
-import { measureMounts, mountFender, avoidRail } from './camera.js';
+import { CameraLook, measureMounts, mountFender, avoidRail } from './camera.js';
 import { DT, pullOff, lanes, routeAt, tunnelAt, roadRot, roadVector } from './road.js';
 import { isFuelLane } from './services.js';
 import { skyMaterial, toStation, makeSky, makeRoute, updateRoute } from './maps.js';
@@ -682,6 +683,7 @@ function rememberView() {
   renderer.setRenderTarget(before);
   film.uniforms.preceding.value = transitionFrame.texture;
 }
+const look = new CameraLook();
 const rig = {
   track: false,
   fade: false,
@@ -700,11 +702,13 @@ const rig = {
   aim: V(),
   fix: V(),
   target: V(),
+  local: V(),
   wasBehind: false,
   fenderSide: -1,
 };
 function switchCamera(k) {
   if (mode !== 'drive') return;
+  look.reset();
   activeView = mod(k, 7);
   showBadge(activeView + 1 + ' / 7   ·   ' + t(cameras[activeView]), 1.72);
 }
@@ -813,7 +817,9 @@ function changeView(dt, snap = false) {
       fov = 69.7 + speed * 5;
       break;
     case 5: {
-      r.fenderSide = mountFender(pos, p, model, fresh ? -1 : r.fenderSide);
+      const side = mountFender(pos, p, model, fresh ? -1 : r.fenderSide);
+      if (r.fenderSide !== side) look.yaw = -look.yaw;
+      r.fenderSide = side;
       roll = 0.052 * r.fenderSide + r.roll * 0.826;
       fov = 76.2 + speed * 4.7;
       break;
@@ -849,20 +855,30 @@ function changeView(dt, snap = false) {
   }
   r.fix.copy(pos);
   r.target.copy(aim);
+  look.update(dt);
+  const orbiting = (ext || v === 6) && !!(look.yaw || look.pitch);
+  if (orbiting) look.orbit(pos, aim);
+  model.root.localToWorld(pos);
+  model.root.localToWorld(aim);
+  if (ext || v === 6) avoidRail(pos, aim, model.root.position, p.x, toStation(p.s), look.yaw);
+  const eye = orbiting ? model.root.worldToLocal(r.local.copy(pos)) : r.fix;
+  if (orbiting && portrait) {
+    // Frame a long vehicle broadside even when a rail limits camera distance.
+    const width = (rear - front) * 0.56 * abs(eye.x) / max(0.01, hypot(eye.x, eye.z));
+    const depth = hypot(eye.x, eye.z, eye.y - roof * 0.5) - model.mounts.halfWidth;
+    fov = max(fov, min(105, 2 * atan(width / (aspect * max(1, depth))) / D2R));
+  }
   // Wheels on the far side of the car are occluded by the chassis. Keep
   // contact silhouettes but skip their drilled rotors and individual spokes.
-  const x = pos.x;
+  const x = eye.x;
   for (const a of model.wheels) {
     const detail = (v === 5 && a.s === r.fenderSide) || (v === 6 && a.front && abs(p.delta) > 0.03) || x * a.s > 0.687;
     a.copy.visible = detail;
     a.tire.visible = !detail;
   }
-  model.nose.visible = v > 3;
-  model.tail.visible = v < 2 || v === 5;
-  for (let light of model.rears) light.visible = v < 2 || v === 5;
-  model.root.localToWorld(pos);
-  model.root.localToWorld(aim);
-  if (ext || v === 6) avoidRail(pos, aim, model.root.position, p.x, toStation(p.s));
+  model.nose.visible = orbiting || v > 3;
+  model.tail.visible = orbiting || ext || v === 5;
+  for (let light of model.rears) light.visible = orbiting ? eye.z > rear : ext || v === 5;
   if (!Number.isFinite(pos.lengthSq() + aim.lengthSq()) || pos.distanceToSquared(aim) < 1e-6) {
     aim.copy(model.root.position);
     if (!Number.isFinite(aim.lengthSq())) aim.set(0, 0, 0);
@@ -875,6 +891,12 @@ function changeView(dt, snap = false) {
   cam.lookAt(aim);
   const tilt = roll + 0.125 * xShake;
   if (Number.isFinite(tilt)) cam.rotateZ(tilt);
+  // Keep the dashboard fixed to the car while the driver turns their head.
+  if (carried) interior.root.quaternion.copy(cam.quaternion);
+  if (v >= 2 && v <= 5 && (look.yaw || look.pitch)) {
+    cam.rotateY(look.yaw);
+    cam.rotateX(-look.pitch);
+  }
   r.fov = snap || v === 7 || r.wasBehind || (fresh && carried) ? fov : damp(r.fov, fov, 15, dt);
   r.wasBehind = v === 7;
   cam.near = 0.08;
@@ -891,7 +913,7 @@ function changeView(dt, snap = false) {
     model.hood.position.copy(model.body.position);
     model.hood.rotation.copy(model.body.rotation);
   }
-  for (let g of model.glows) g.visible = v === 6;
+  for (let g of model.glows) g.visible = orbiting ? eye.z < front : v === 6;
   if (interior) interior.root.visible = carried;
 }
 
@@ -930,6 +952,7 @@ const drivenKeys = [
 const pointers = new Map(),
   keyboard = new Set();
 function emptyHands() {
+  look.reset();
   keyboard.clear();
   pointers.clear();
   clearInput();
@@ -1213,6 +1236,7 @@ function setHands() {
   for (let k of keyboard) held.add(k);
   for (let { code } of pointers.values()) held.add(code);
   lookBack = held.has('KeyV');
+  if (lookBack) look.reset();
 }
 function pressKey(e) {
   if ($('accountDialog').open) return;
@@ -1298,6 +1322,23 @@ function pressKey(e) {
   }
 }
 function inputBindings() {
+  // The HUD passes unused space through to the canvas. A second finger can steer.
+  const canvas = $('gl');
+  canvas.onpointerdown = (e) => {
+    if (mode !== 'drive' || transition || lookBack || e.button !== 0 || look.pointer !== null) return;
+    canvas.setPointerCapture(e.pointerId);
+    look.pointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  canvas.onpointermove = (e) => {
+    const p = look.pointer;
+    if (p?.id !== e.pointerId) return;
+    look.drag((e.clientX - p.x) / viewportW, (e.clientY - p.y) / viewportH, activeView, rig.fenderSide);
+    p.x = e.clientX;
+    p.y = e.clientY;
+  };
+  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+    if (look.pointer?.id === e.pointerId) look.pointer = null;
+  };
   window.addEventListener('pointerdown', audioMix.unlock, { capture: true, passive: true });
   window.addEventListener('keydown', audioMix.unlock, { capture: true, passive: true });
   window.addEventListener('keydown', pressKey);

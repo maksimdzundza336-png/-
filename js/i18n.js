@@ -50,6 +50,7 @@ const uk = {
   'TC On':'TC увімк.','TC Sport':'TC спорт','TC Off':'TC вимк.','Auto throttle':'Автогаз','Auto gas':'Автогаз',
   'Throttle / brake':'Газ / гальма',Steer:'Кермо',Handbrake:'Ручне гальмо',Space:'Пробіл','Paddles down / up':'Передача вниз / вгору',
   'Cycle camera':'Змінити камеру','Choose view':'Вибрати камеру','Look behind':'Погляд назад','Hold V':'Утримуйте V',
+  'Rotate camera':'Обертати камеру',Drag:'Потягніть по екрану',
   'Flash high beams':'Блимнути дальнім','Hazard lights':'Аварійка','Change weather':'Змінити погоду','Mute audio':'Вимкнути звук',
   'Pause / resume':'Пауза / далі','Start / restart':'Старт / перезапуск',
   'Pass traffic above 100 km/h to score. Get close on either side for a higher multiplier. Flash a driver ahead to ask for space. A scrape breaks your combo. A direct traffic hit above 110 km/h relative speed or 0% integrity ends the run. Exit right and slow below 43 km/h at a fuel bay for repairs and banking, or pull into a parking area to bank and switch views.':

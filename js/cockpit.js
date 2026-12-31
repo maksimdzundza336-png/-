@@ -677,7 +677,6 @@ export function updateInterior(dt) {
     return;
   }
   b.root.position.copy(cam.position);
-  b.root.quaternion.copy(cam.quaternion);
   const tan = Math.tan(cam.fov * D2R * 0.5),
     height = tan * 2,
     aspect = cam.aspect;
