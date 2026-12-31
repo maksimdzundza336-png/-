@@ -221,7 +221,7 @@ function tokyo() {
           for (let x = cx; x < cx + w; x += space) if (rand() > 0.28) p.fillRect(x, cy, r, 1.4);
         };
         function building(x, y, bw, bh, l) {
-          const t = y - bh,
+          const t = Math.round(y - bh),
             roof = floor(rand() * 5),
             apart = rand() < 0.28,
             skin = rand(),
@@ -233,12 +233,21 @@ function tokyo() {
           p.fillStyle = grad;
           p.fillRect(x, t, bw, bh + 44);
           p.fillRect(x + bw * 0.147, t - roof, bw * 0.54, roof);
+          // Stepped office crowns and thin illuminated parapets break up the horizon.
+          if (bh > 82 && !apart) {
+            const crown = 7 + floor(14 * skin);
+            p.fillRect(x + 2, t - crown, bw - 4, crown);
+            p.fillRect(x + bw * 0.29, t - crown - 6, bw * 0.42, 6);
+            p.fillStyle = skin < 0.35 ? '#ffc282' : '#92c7de';
+            p.fillRect(x + 2, t - crown + 2, bw - 4, 1);
+            p.fillStyle = grad;
+          }
           if (rand() < 0.42) p.fillRect(x + bw * 0.771, t - 3, bw * 0.114, 4);
           p.fillStyle = '#03091277';
           p.fillRect(x, t, bw * side, bh + 28);
-          const ww = 1 + rand() * 2.23,
-            vh = l === 2 ? 3 : 4 + rand() * 2.7,
-            fh = rand() * 1.5 + 0.8;
+          const ww = 1 + floor(rand() * 3),
+            vh = l === 2 ? 3 : 4 + floor(rand() * 3),
+            fh = rand() < 0.4 ? 1 : 2;
           const colors = [
             '#7196ad',
             '#d2ba93',
@@ -260,7 +269,7 @@ function tokyo() {
               p.fillStyle = '#5b718627';
               p.fillRect(x + 0.5, yy - 1, bw - 1, 0.81);
             }
-            for (let xx = x + 1; xx < x + bw - 1.1; xx += ww + 1.6) {
+            for (let xx = Math.round(x) + 1; xx < x + bw - 1.1; xx += ww + (apart ? 2 : 1)) {
               const z = rand();
               if (z < (apart ? 0.52 : 0.38) && !on) continue;
               p.globalAlpha = clamp(
@@ -317,10 +326,10 @@ function tokyo() {
         for (let l = 2; l >= 0; l--) {
           for (let x = -1; x < W;) {
             const w = 6 + (2 - l) * 3 + rand() * (31 - l * 3);
-            const cluster = 0.45 + 0.41 * sqr(sin(x * 0.0051)) + 0.29 * sin(x * 0.028);
+            const cluster = 0.43 + 0.69 * sqr(sin(x * TAU * 7 / W)) + 0.23 * sin(x * TAU * 36 / W);
             const bh =
               21 +
-              (l === 2 ? 75 : l === 1 ? 136 : 101) * (pow(rand(), 2.45) * cluster * (0.7 + 0.7 * rand())) +
+              (l === 2 ? 87 : l === 1 ? 160 : 101) * (pow(rand(), 2.2) * cluster * (0.7 + 0.7 * rand())) +
               rand() * 15;
             building(x, y0 - 9 * l, w, bh, l);
             x += w * (0.66 + 0.61 * rand());
@@ -671,12 +680,18 @@ function roadShader(R) {
  road=mix(road,vec3(.145,.149,.151)*(.59+large.r)*(1.-.78*joint),gutter);
  road=mix(road,vec3(.038,.038,.041),bridge*.795);
  float t=passage;
- vec3 tint=mix(lamps(along),vec3(1.,.391,.132),t);
  float lampSpacing=mix(36.,12.,t);
  float lampHeight=mix(8.16,5.61,t);
  float farLight=wrap(along-21.,lampSpacing);
- float footprint=soft(farLight/mix(8.82,4.32,t));
- float nearLight=footprint*(.42+.72*soft((edge-5.59)/3.25));
+ // A broad wash and a tighter ellipse under each fixture, in road coordinates.
+ float footprint=soft(farLight/mix(9.2,4.32,t));
+ vec3 tint=mix(lamps(along-farLight*footprint),vec3(1.,.391,.132),t);
+ // The coastal shoulder and open service entrances have no lamp posts.
+ float leftRow=1.-step(1.5,region);
+ float row=mix(leftRow,smoothstep(276.,300.,plaza),smoothstep(-3.,3.,x));
+ float lampX=mix(6.04,5.76,t);
+ float pool=soft((edge-lampX)/2.62);
+ float nearLight=footprint*(.34+.98*pool*(.48+.62*footprint))*mix(row,1.,t);
  float night=1.-(day*.956+dusk*.55)*(1.-t);
  vec3 base=mix(vec3(.205,.264,.36)+lightning*.5,vec3(.37,.207,.111),t);
  base+=tint*.214;
@@ -715,12 +730,14 @@ function roadShader(R) {
    float q=eyeH/(lampHeight+eyeH);
    float curve=eye.w*.5*sq(dist);
    float crossRoad=(x+curve)-eye.x*(1.-q);
-   float dx=(abs(crossRoad)-(mix(5.96,5.17,t)*q))+slope.x*.266;
-   float ds=wrap(eye.y+(along-eye.y)/q-21.+slope.y*7.1,lampSpacing);
+   float dx=abs(crossRoad)-lampX*q+slope.x*.266;
+   float lampS=eye.y+(along-eye.y)/q;
+   float ds=wrap(lampS-21.+slope.y*7.1,lampSpacing);
    float blur=rough*.896+.006*dist;
    float hotspot=1./sq(1.+sq(dx/(.107+blur)));
    float trail=soft(dx/(.693+blur))*.167;
-   vec3 lamp=mix(lamps(eye.y+(along-eye.y)/q),vec3(1.,.375,.079),t);
+   float source=mix(leftRow,smoothstep(276.,300.,abs(wrap(lampS-1872.,2160.))),smoothstep(-.5,.5,crossRoad));
+   vec3 lamp=mix(lamps(lampS)*source,vec3(1.,.375,.079),t);
    float sparkle=max(.06,1.+(large.r-.44)*1.5+(grit.g-.44)*1.1);
    col+=wetness*lamp*(hotspot+trail)*(.37+puddles*.87)*night*(soft(ds/(4.741+blur*19.))+.09)*sparkle*mix(1.13,.435,t);
    col*=1.-.24*smoothstep(.71,.992,water.b);
@@ -775,6 +792,35 @@ function roadShader(R) {
   Object.assign(m.uniforms, R);
   return m;
 }
+// Separate highway finishes from the garage and service-area materials.
+const barrierFace = -1, railFace = -2, reflectorFace = -3, streetLamp = -4;
+function roadsideTexture() {
+  // Eight metres per repeat. Pack concrete, galvanized steel and rust into one sample.
+  return cached('roadside', () => roadTexture(1024, 128, (ctx, w, h) => {
+    const rand = randomSeed(7421), pixels = ctx.createImageData(w, h);
+    const brush = range(h, (y) => 152 + (rand() - 0.5) * 19 + 30 * cos(y * TAU * 2 / h));
+    let streak = 0;
+    for (let x = 0; x < w; x++) {
+      const joint = min(x, w - 1 - x);
+      const seam = joint < 2 ? -82 : joint < 4 ? 22 : 0;
+      const fitting = (x + 256) % 512 - 256;
+      streak = rand() < 0.021 ? rand() : streak * 0.88;
+      for (let y = 0; y < h; y++) {
+        const k = (y * w + x) * 4, t = y / h;
+        const grit = rand(), stain = streak * (1 - t);
+        const tie = sqr(abs(fitting) - 203) + sqr(abs(y - 62) - 29);
+        const bolt = sqr(fitting) + sqr(y - 64);
+        pixels.data[k] = 157 + 47 * (grit - 0.5) - 61 * t ** 4 - 53 * stain + seam
+          - (tie < 10 || grit < 0.02 ? 58 : 0);
+        pixels.data[k + 1] = brush[y] + 19 * grit
+          + (bolt < 100 ? 72 : bolt < 169 ? -55 : 0) + seam;
+        pixels.data[k + 2] = 130 * stain + (abs(fitting) < 10 && y > 64 ? 90 * grit : 0);
+        pixels.data[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+  }));
+}
 const structVert = `attribute vec3 tint; attribute float modeId;
 varying vec3 shapeCol,wp,nrm; varying vec2 tx; varying float style;
 void main(){vec4 w=modelMatrix*vec4(position,1.);wp=w.xyz;nrm=normal;tx=uv;shapeCol=tint;style=modeId;
@@ -784,12 +830,17 @@ function architectureShader(R) {
     structVert,
     wetLighting +
       `varying vec3 shapeCol,nrm; varying float style;
- uniform sampler2D concrete;uniform sampler2D panes;uniform sampler2D pine;uniform sampler2D plaza;
+ uniform sampler2D concrete,roadside,panes,pine,plaza;
  void main(){
  float d=distance(cameraPosition,wp);
  vec3 col=shapeCol;float t=passage;
  float H=dot(normalize(nrm),vec3(.438,.862,.284));
- if(style>9.5){
+ if(style<-3.5){
+   col*=1.-.85*day-.34*dusk;
+ }else if(style<-2.5){
+   float flash=headlight(wp)*(1.-smoothstep(25.,90.,d));
+   col*=.58+day*.51+flash*5.4;
+ }else if(style>9.5){
    col*=texture2D(plaza,tx).rgb;
    if(style>10.5){
      vec3 view=normalize(cameraPosition-wp);
@@ -829,7 +880,16 @@ function architectureShader(R) {
    vec3 n=normalize(nrm)*(gl_FrontFacing?1.:-1.);
    col*=lights*(.64+.33*H+.25*abs(H));
    float grazing=1.-clamp(dot(n,v),0.,1.);
-   if(style>.5&&style<1.5){
+   if(style<-.5){
+     vec3 wear=texture2D(roadside,tx.yx).rgb;
+     if(style<-1.5){
+       col*=wear.g*1.56*(1.-wear.b*vec3(.22,.56,.72));
+       col+=(.11+.18*wetness+.23*sq(grazing))*wear.g*(fog+lamp*energy*energy);
+     }else{
+       col*=wear.r*1.63;
+       col+=lamp*energy*wetness*sq(grazing)*.078;
+     }
+   }else if(style>.5&&style<1.5){
      vec3 cement=texture2D(concrete,tx).rgb;
      float runoff=texture2D(concrete,vec2(wp.z*.54,wp.y*.114)).g;
      float stain=smoothstep(.11,.28,runoff)*(1.-smoothstep(.04,1.28,wp.y));
@@ -849,7 +909,7 @@ function architectureShader(R) {
  }
  gl_FragColor=vec4(fogAt(d,col),1.);
  }`,
-    { concrete: parkingWall(), panes: windowAtlas(), pine: pineTexture(), plaza: plazaAtlas() },
+    { concrete: parkingWall(), roadside: roadsideTexture(), panes: windowAtlas(), pine: pineTexture(), plaza: plazaAtlas() },
   );
   Object.assign(m.uniforms, R);
   return m;
@@ -864,31 +924,33 @@ function windowAtlas() {
         p.fillStyle = '#0d1825';
         p.fillRect(0, 0, w, h);
         for (let row = 0; row < 56; row++) {
-          const y = row * 18.33,
+          const y = Math.round(row * h / 56),
             level = rnd(),
-            pct = rnd() * 0.54,
-            bright = level > 0.916;
+            pct = 0.08 + rnd() * 0.46,
+            bright = level > 0.932;
           p.fillStyle = '#1c2834';
-          p.fillRect(0, y, w, 2.046);
+          p.fillRect(0, y, w, 2);
+          let suite, tint;
           for (let col = 0; col < 48; col++) {
-            let x = col * 21.33;
-            const occupied = bright || rnd() < pct;
-            const yy = y + 2.716;
-            const tint = occupied
-              ? ['#b3d3ed', '#6c99b1', '#a9baba', '#e5c7a9', '#ffdfae'][floor(rnd() * 5)]
-              : '#1b3045';
-            p.globalAlpha = occupied ? 0.23 + 0.63 * rnd() : 0.29 + 0.39 * rnd();
-            p.fillStyle = tint;
-            p.fillRect(x + 2, yy, 17, 11.6);
+            const x = Math.round(col * w / 48), yy = y + 3;
+            // Neighbouring panes share a room's light temperature and occupancy.
+            if (col % 3 === 0) {
+              suite = rnd() < pct;
+              tint = ['#a4c9e8', '#8bb3cf', '#b8d4d0', '#edc397', '#ffdcac'][floor(rnd() * 5)];
+            }
+            const occupied = bright || (suite ? rnd() < 0.84 : rnd() < 0.06);
+            p.globalAlpha = occupied ? 0.41 + 0.49 * rnd() : 0.29 + 0.39 * rnd();
+            p.fillStyle = occupied ? tint : '#1b3045';
+            p.fillRect(x + 2, yy, 17, 12);
             p.fillStyle = occupied ? '#f3fcff' : '#283a4e';
-            p.fillRect(x + 2, yy, 17, 1.09);
+            p.fillRect(x + 2, yy, 17, 1);
             if (rnd() < 0.69) {
               p.fillStyle = '#0a121c';
               p.fillRect(x + 2, yy + 8 + rnd() * 2, rnd() * 16, 4);
             }
             p.globalAlpha = 1;
             p.fillStyle = '#111923';
-            p.fillRect(x + 9.35, yy, 1.26, 11.6);
+            p.fillRect(x + 10, yy, 1, 12);
             if (rnd() < 0.22) {
               p.fillStyle = '#212e41a0';
               p.fillRect(x + 2, yy, 17, rnd() * 10);
@@ -897,9 +959,9 @@ function windowAtlas() {
         }
         // Reduce sky reflections on spandrels and vertical facade piers.
         p.globalCompositeOperation = 'destination-out';
-        p.fillStyle = 'rgba(0,0,0,.63)';
-        for (let y = 0; y < 56; y++) p.fillRect(0, y * 18.33 + 14.4, w, 5);
-        for (let x = 0; x < 48; x++) p.fillRect(x * 21.33, 0, x % 4 ? 2 : 4, h);
+        p.fillStyle = 'rgba(0,0,0,0.63)';
+        for (let y = 0; y < 56; y++) p.fillRect(0, Math.round(y * h / 56) + 15, w, 5);
+        for (let x = 0; x < 48; x++) p.fillRect(Math.round(x * w / 48), 0, x % 4 ? 2 : 4, h);
       },
       true,
       true,
@@ -947,13 +1009,20 @@ class RouteBatch {
     this.idx.push(first, first + 1, first + 2, first + 2, first + 3, first);
   }
   ribbon(start, end, x1, y1, x2, y2, col, id = 0, steps = 1, scale = 0.31) {
+    // Continuous station UVs follow banking. Concrete courses share a height datum.
+    const roadside = id === barrierFace || id === railFace;
+    const u0 = id === barrierFace ? 0.01 + 0.98 * clamp(y1) : 0;
+    const u1 = id === barrierFace ? 0.01 + 0.98 * clamp(y2) : 1;
+    let station = start;
     let a = this.point(x1, y1, start),
       b = this.point(x2, y2, start);
     for (let i = 1; i <= steps; i++) {
       let q = lerp(start, end, i / steps),
         c = this.point(x2, y2, q),
         d = this.point(x1, y1, q);
-      this.quad(a, b, c, d, col, id, max(1, hypot(x2 - x1, y2 - y1) * scale), max(1, ((end - start) / steps) * scale));
+      if (roadside) this.quad(a, b, c, d, col, id, u1, q / 8, u0, station / 8);
+      else this.quad(a, b, c, d, col, id, max(1, hypot(x2 - x1, y2 - y1) * scale), max(1, ((end - start) / steps) * scale));
+      station = q;
       a = d;
       b = c;
     }
@@ -1454,7 +1523,9 @@ function cliffs(r, s0, random, n) {
 
 function gantryTex(index) {
   const region = prefs.map;
-  return cached('gantry' + region + index, () =>
+  // Only the city route varies the destinations between gantries.
+  const variant = region === 0 ? index : 0;
+  return cached('gantry' + region + variant, () =>
     makeTex(
       2048,
       512,
@@ -1493,13 +1564,16 @@ function gantryTex(index) {
                     ['C1', '渋谷', 'Shibuya'],
                     ['B', '湾岸線', 'Bayshore Route'],
                   ],
-                ][index];
+                ][variant];
         for (let j = 0; j < 3; j++) {
           p.save();
           p.translate(678 * j + 11, 12);
-          let grad = p.createLinearGradient(0, 0, 0, 474);
-          grad.addColorStop(0, region === 1 ? '#1957ab' : '#0f744d');
-          grad.addColorStop(1, region === 1 ? '#003484' : '#035839');
+          const grad = p.createLinearGradient(0, 0, 0, 485);
+          grad.addColorStop(0, region === 1 ? '#1b4d9b' : '#006c50');
+          grad.addColorStop(0.58, region === 1 ? '#084ba7' : '#006348');
+          grad.addColorStop(1, region === 1 ? '#00296b' : '#003d32');
+          p.fillStyle = '#98abb2';
+          p.fillRect(-3, -3, 670, 491);
           p.fillStyle = grad;
           p.fillRect(0, 0, 664, 485);
           // Two downlights per panel. Bake the falloff behind the lettering.
@@ -1510,22 +1584,26 @@ function gantryTex(index) {
           p.scale(1, 1.67);
           for (const cx of [163, 497]) {
             const wash = p.createRadialGradient(cx, 0, 0, cx, 0, 228);
-            wash.addColorStop(0, '#e0ffff83');
-            wash.addColorStop(0.32, '#b2faff34');
+            wash.addColorStop(0, '#e0ffffb0');
+            wash.addColorStop(0.26, '#b2faff4a');
             wash.addColorStop(1, '#b2faff00');
             p.fillStyle = wash;
             p.fillRect(cx - 228, 0, 456, 228);
           }
           p.restore();
-          p.strokeStyle = '#e5ffe7';
-          p.lineWidth = 6;
+          p.strokeStyle = '#f0fff8';
+          p.lineWidth = 8;
           p.beginPath();
           p.roundRect(12, 12, 640, 461, 16);
           p.stroke();
           p.beginPath();
-          p.arc(91, 99, 54, 0, TAU);
+          // Keep the route shield distinct from the illuminated destination.
+          if (region === 1) p.roundRect(33, 62, 126, 82, 13);
+          else p.arc(96, 103, 60, 0, TAU);
+          p.fillStyle = region === 1 ? '#003482' : '#034836';
+          p.fill();
           p.stroke();
-          textCenter(p, routes[j][0], 91, 101, 55, 'Inter', '#f2fff4', 780);
+          textCenter(p, routes[j][0], 96, 105, 58, 'Inter', '#f2fff4', 780);
           textCenter(
             p,
             routes[j][1],
@@ -1535,7 +1613,10 @@ function gantryTex(index) {
             region ? 'Inter' : 'JP',
             '#f1fff4',
           );
-          textCenter(p, routes[j][2], 389, 218, routes[j][2].length > 10 ? 52 : 64, 'Inter', '#f8fff9', 670);
+          textCenter(p, routes[j][2], 394, 218, routes[j][2].length > 10 ? 54 : 68, 'Inter', '#f8fff9', 670);
+          p.fillStyle = '#e1fff5a8';
+          p.fillRect(42, 369, 140, 7);
+          p.fillRect(478, 369, 140, 7);
           p.translate(330, 370);
           p.fillStyle = '#f5fff8';
           p.beginPath();
@@ -1549,7 +1630,7 @@ function gantryTex(index) {
           p.fill();
           p.restore();
         }
-        const r = randomSeed(index + 1);
+        const r = randomSeed(variant + 1);
         for (let k = 0; k < 3200; k++) {
           p.fillStyle = r() > 0.6 ? '#d9f9f510' : '#0c140e10';
           p.fillRect(r() * w, r() * h, 1, 1);
@@ -1605,11 +1686,17 @@ function makeBoard(root, s, x, y, w, h, material) {
 function addGantry(set, root, r, s, i, litAt) {
   const metal = 0x66707a;
   for (let u of [-1, 1]) {
-    let x = u * 8.822;
+    const x = u * 8.822;
     r.rect(x, 3.975, s, 0.403, 8.267, 0.402, metal);
     r.rect(x, 1.681, s, 0.53, 2.166, 0.526, 0x3a494f);
     r.rect(x, 5.964, s, 0.71, 0.483, 0.71, 0x96a0ab);
     r.rect(x, 8.324, s, 0.22, 0.243, 0.211, [4.1, 0.06, 0.03], 3);
+    // Braced outboard bays flank the sign faces, clear of the travel lanes.
+    const edge = u * 6.72;
+    r.stick([x, 6.1, s], [edge, 8.06, s], 0.105, 0xb2bcc4);
+    r.stick([x, 8.06, s], [edge, 6.1, s], 0.105, metal);
+    r.stick([edge, 5.35, s], [edge, 8.12, s], 0.135, metal);
+    r.stick([x, 4.19, s], [u * 7.42, 5.364, s], 0.165, metal);
   }
   for (let y of [5.364, 6.055, 8.057]) {
     r.rect(0, y, s + 0.547, 18.22, 0.177, 0.196, metal);
@@ -1621,13 +1708,14 @@ function addGantry(set, root, r, s, i, litAt) {
     r.stick([x + 0.72, 6.081, s + 0.304], [x + 1.48, 5.366, s + 0.304], 0.133, metal);
   }
   r.rect(0, 7.064, s + 0.41, 13.158, 3.274, 0.188, 0x273435);
+  r.rect(0, 5.32, s - 0.24, 13.55, 0.085, 0.82, 0x8b9ca8);
   makeBoard(root, s - 0.424, 0, 7.06, 13.278, 3.26, set.gantries[i % 4]);
   for (let k = 0; k < 6; k++) {
-    const x = -5.454 + 2.182 * k;
+    const x = (k - 2.5) * 2.198;
     r.rect(x, 8.683, s - 0.391, 0.094, 0.076, 1.412, metal);
     r.rect(x, 8.57, s - 1.002, 0.742, 0.128, 0.287, 0x171e20);
-    r.rect(x, 8.493, s - 0.973, 0.686, 0.039, 0.128, [2.66, 4.29, 3.87], 3);
-    litAt(x, 8.441, s - 1.077, 1.35, 0xcafff1);
+    r.rect(x, 8.493, s - 1.014, 0.686, 0.039, 0.189, [3.4, 4.38, 4.12], 3);
+    litAt(x, 8.441, s - 1.077, 1.12, 0xd4fff6);
   }
 }
 function bridgeSpan(r, s0, part, white) {
@@ -1700,8 +1788,8 @@ function chunk(set, n) {
     amber = [7.4, 3.02, 0.757],
     dark = 0x1e2731;
   const lanterns = [], posts = [];
-  const litAt = (x, y, z, scale, color) => {
-    lanterns.push({ p: r.point(x, y, z), scale, color });
+  const litAt = (x, y, z, scale, color, street = false) => {
+    lanterns.push({ p: r.point(x, y, z), scale, color: C(color), street });
   };
   services(set, root, r, s0, litAt);
   const opening = abs(pullOff(s0 + 72).offset) < 288;
@@ -1728,30 +1816,26 @@ function chunk(set, n) {
     }
     const strip = (x1, h1, x2, h2, c, style = 0, steps = 18) =>
       r.ribbon(s0, end, side * x1, h1, side * x2, h2, c, style, steps);
-    if (prefs.map === 2 && !inside && side < 0) {
-      strip(8.43, -0.6, 8.43, 0.372, gray, 1);
-      strip(8.56, 0.63, 8.56, 0.741, light);
-      for (let z = s0; z < end; z += 5) r.rect(-8.62, 0.519, z, 0.167, 0.48, 0.173, steel);
+    const coastal = prefs.map === 2 && !inside && side < 0;
+    // Two-sided delineators share the existing route batch and skip the ramp opening.
+    const lens = side > 0 ? [1.48, 0.53, 0.052] : [1.12, 1.22, 1.29];
+    const markerY = inside ? 0.72 : coastal ? 0.85 : 1.23;
+    for (let z = s0; z < end; z += 12) {
+      const x = (inside ? 8.556 : 8.526) * side;
+      if (!inside) r.rect(x, markerY - 0.11, z, 0.114, 0.48, 0.062, 0xd3dbdf);
+      r.rect(x, markerY, z, 0.125, 0.176, 0.083, 0x11171e);
+      r.rect(x - side * 0.012, markerY, z, 0.11, 0.098, 0.096, lens, reflectorFace);
+    }
+    if (coastal) {
+      strip(8.43, -0.6, 8.43, 0.372, gray, barrierFace);
+      strip(8.56, 0.59, 8.56, 0.751, light, railFace);
+      for (let z = s0; z < end; z += 4) r.rect(-8.62, 0.519, z, 0.167, 0.48, 0.173, steel);
       continue;
     }
-    strip(8.376, -0.14, 8.376, 0.177, 0x768087, 1);
-    strip(8.376, 0.177, 8.577, 0.419, 0x97a5ad, 1);
-    strip(8.577, 0.419, 8.64, 0.97, 0x727981, 1);
+    strip(8.376, -0.14, 8.376, 0.177, 0x768087, barrierFace);
+    strip(8.376, 0.177, 8.577, 0.419, 0x97a5ad, barrierFace);
+    strip(8.577, 0.419, 8.64, 0.97, 0x727981, barrierFace);
     strip(8.64, 0.97, 9.05, 0.97, 0x9ca5ae);
-    for (let z = s0; z < end; z += 6) {
-      r.rect(8.532 * side, 0.683, z, 0.059, 0.178, 0.267, 0x171c24);
-      r.rect(
-        8.498 * side,
-        0.711,
-        z - 0.018,
-        0.071,
-        0.096,
-        0.137,
-        side === 1 ? [1.26, 0.488, 0.062] : [0.829, 0.893, 0.91],
-        3,
-      );
-      r.rect(8.546 * side, 0.788, z + 0.357, 0.032, 0.341, 0.021, 0x383a41);
-    }
     if (inside) {
       strip(8.763, 0.884, 8.934, 4.346, 0x898786, 2);
       strip(8.619, 1.233, 8.674, 1.382, [0.583, 0.148, 0.026], 3);
@@ -1779,9 +1863,9 @@ function chunk(set, n) {
           r.rect(side * 5.223, 5.324, a - 0.91, 1.042, 0.46, 0.122, [0.18, 2.72, 0.87], 3);
         }
     } else {
-      strip(8.56, 1.132, 8.57, 1.248, light);
+      strip(8.56, 1.09, 8.57, 1.248, light, railFace);
       strip(8.57, 1.248, 8.72, 1.269, gray);
-      strip(8.63, 1.45, 8.684, 1.534, steel);
+      strip(8.63, 1.45, 8.684, 1.534, steel, railFace);
       strip(8.653, 1.544, 8.78, 1.588, gray);
       for (let z = s0; z < end; z += 4) r.rect(side * 8.725, 1.18, z, 0.114, 0.791, 0.133, steel);
       const wall = prefs.map === 0 && bridge === undefined && mod(n + (side < 0 ? 0 : 2), 6) === 3;
@@ -1792,8 +1876,8 @@ function chunk(set, n) {
         for (let z = s0; z <= end; z += 3) r.rect(side * 9.087, 2.565, z, 0.162, 4.108, 0.138, steel);
       }
       for (let z = s0 + 21; z < end; z += 36) {
-        const sodium = cos((z - 21) * 0.0218166) < 0.14,
-          bright = sodium ? amber : white;
+        const cool = ease(-0.36, 0.34, cos((z - 21) * TAU / 288));
+        const bright = amber.map((v, i) => lerp(v, white[i], cool));
         const pillar = side * 9.508;
         posts.push(r.point(pillar, 3.822, z));
         r.rect(pillar, 1.568, z, 0.262, 2.52, 0.262, gray);
@@ -1801,9 +1885,9 @@ function chunk(set, n) {
         r.stick([side * 9.307, 8.303, z], [side * 8.73, 8.448, z], 0.141, light);
         r.stick([side * 8.73, 8.448, z], [side * 6.048, 8.433, z], 0.123, light);
         r.rect(side * 6.128, 8.366, z, 1.43, 0.234, 0.47, steel);
-        r.rect(side * 6.103, 8.213, z, 1.29, 0.069, 0.41, bright, 3);
-        r.rect(side * 5.763, 8.184, z - 0.173, 0.516, 0.113, 0.162, bright, 3);
-        litAt(side * 6.042, 8.097, z - 0.114, 4.13, sodium ? 0xffaa59 : 0xabcfff);
+        for (const offset of [-0.12, 0.12])
+          r.rect(side * 6.042, 8.211, z + offset, 1.19, 0.074, 0.151, bright, streetLamp);
+        litAt(side * 6.042, 8.116, z, 4.38, C(0xffb070).lerp(C(0xb4d8ff), cool), true);
       }
     }
   }
@@ -1821,11 +1905,11 @@ function chunk(set, n) {
         for (let j = 0; j < 10; j++) {
           const tower = gen() < 0.244;
           const x = s * ((opening ? 58 : 35) + gen() * 151),
-            y = tower ? 30 + gen() * 93 : 2 + gen() * 29,
+            y = tower ? 31 + pow(gen(), 1.35) * 115 : 3 + gen() * 31,
             z = s0 + (j + 0.18) * 15;
           const bw = 10.3 + gen() * 23,
             bd = 11 + gen() * 18;
-          let tone = gen();
+          const tone = gen(), uvStart = buildings.uv.length;
           buildings.rect(
             x,
             (y - 22) * 0.5,
@@ -1836,7 +1920,14 @@ function chunk(set, n) {
             [0.155 + 0.26 * tone, 0.235 + 0.21 * tone, 0.36 + 0.22 * tone],
             5,
           );
-          buildings.rect(x, y + 1.53, z, bw * 0.57, 3.147, bd * 0.42, 0x192331, 6);
+          // Offset by whole panes and floors so adjacent towers don't repeat the same lights.
+          const u = floor(tone * 48) / 48, v = floor(y) / 56;
+          for (let k = uvStart; k < buildings.uv.length; k += 2) {
+            buildings.uv[k] += u;
+            buildings.uv[k + 1] += v;
+          }
+          const cap = tower ? 3 + tone * 6 : 2 + tone * 2;
+          buildings.rect(x, y + cap * 0.5, z, bw * (0.4 + tone * 0.35), cap, bd * 0.52, 0x192331, 6);
           if (tower) {
             buildings.rect(x, y + 5.1, z, 0.333, 12.692, 0.389, 0x1a222b, 6);
             buildings.rect(x, y + 11.6, z, 0.884, 0.825, 0.862, [9.2, 0.086, 0.052], 7);
@@ -2015,6 +2106,9 @@ function updateRoute(dt, reverse = false) {
   R.mist.value = mist;
   R.twilight.value = twilight;
   R.twoWay.value = +!!prefs.twoWay;
+  const haze = 1 + 0.48 * mist;
+  const streetGlow = 0.44 * (1 - 0.43 * dusk) * (1 - 0.98 * day) * haze;
+  const glow = 0.49 * (1 - 0.64 * dusk) * (1 - 0.88 * day) * haze;
   const look = reverse ? -1 : 1,
     far = tier === 3 ? 3 : tier === 2 ? 4 : 5;
   for (const c of b.active) c.root.visible = false;
@@ -2042,10 +2136,10 @@ function updateRoute(dt, reverse = false) {
         q = z + piece.root.position.z,
         depth = -(q + s) * look;
       if (depth < -13 || depth > 361) continue;
-      const opacity = 0.49 * (1 - 0.64 * dusk) * (1 - 0.88 * day) * (1 + 0.48 * mist),
-        col = C(a.color),
+      const opacity = a.street ? streetGlow : glow,
+        col = a.color,
         size = a.scale * (1 + abs(depth) * 0.0048) * (1 + 0.44 * mist);
-      b.bulbs.add(x, y, q, col, opacity, size, size * 0.944);
+      b.bulbs.add(x, y, q, col, opacity, size, size * (a.street ? 0.78 : 0.944));
       if (tier < 3) {
         b.bulbs.add(x, y, q, col, opacity * 1.57, size * 1.16, size * 0.104);
         if (depth < 115 && a.scale > 3) {
