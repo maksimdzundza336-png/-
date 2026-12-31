@@ -547,7 +547,7 @@ function makeSky() {
 const toStation = (s) => s - floor(car.s / period) * period;
 const wetLighting = `
 uniform float wetness,storm,dusk,day,mist,twilight,twoWay,clock,beam,warning,fade,lightning,tunnel,high,passage;
-uniform vec3 fog,player,forward;
+uniform vec3 fog,player,forward,projector,beamTint;
 uniform vec4 eye;
 varying vec3 wp;
 varying vec2 tx;
@@ -564,16 +564,19 @@ vec3 fogAt(float d,vec3 col){
 vec3 lamps(float s){return mix(vec3(1.,.509,.198),vec3(.51,.728,1.),smoothstep(-.36,.34,cos((s-21.)*.02181661565)));}
 float headlight(vec3 at){
  vec3 dp=at-player;
- float d=dot(dp,forward);
+ // Two cut-off beams anchored at the actual lenses, including tall vans.
+ float along=dot(dp,forward);
+ float d=along+projector.z;
  float reach=mix(64.,152.,beam);
- if(d<=1.4||d>=reach)return 0.;
+ if(d<=0.||d>=reach)return 0.;
  float lateral=dot(dp.xz,vec2(-forward.z,forward.x));
- float x=abs(lateral)-(.706+d*.026);
- float cone=1.-smoothstep(.18,1.14,abs(x)/(.39+d*.195));
- float core=soft(x/(.255+d*.083));
- float cut=1.-smoothstep(.55+beam*2.62,1.18+beam*3.1,dp.y-d*forward.y+d*.009);
- float spill=(.41*cone+.39*core)*cut*smoothstep(1.4,3.7,d);
- return spill*(1.-smoothstep(.17*reach,reach,d))*(1.+beam*.51)*(1.-.88*day*(1.-passage));
+ float x=abs(lateral)-abs(projector.x)-d*.019;
+ float cone=1.-smoothstep(.14,1.12,abs(x)/(.36+d*.194));
+ float core=soft(x/(.206+d*.068));
+ float height=dp.y-along*forward.y-projector.y;
+ float cut=1.-smoothstep(-.105,.21,height+d*(.009-.029*beam));
+ float spill=(.39*cone+.51*core)*cut*smoothstep(.08,2.6,d);
+ return spill*(1.-smoothstep(.16*reach,reach,d))*(1.+beam*.5)*(1.-.91*day*(1.-passage));
 }
 `;
 function roadShader(R) {
@@ -688,7 +691,7 @@ function roadShader(R) {
  }
  float radial=length(wp-player);
  float hit=headlight(wp);
- vec3 wash=mix(vec3(.845,.924,1.),vec3(.714,.852,1.),beam);
+ vec3 wash=mix(beamTint,vec3(1.),.31-.14*beam);
  vec3 col=road*(base+hit*3.12*wash);
  float beads=max(lines,yellow)*enamel;
  col+=beads*hit*wash*road*(.81+1.22*grit.r);
@@ -748,7 +751,12 @@ function roadShader(R) {
    float streak=soft((r.x-(eye.x-c.x)*clamp(tail/max(4.,c.y-eye.y),0.,.8))*.86)*exp(-abs(tail)*.18);
    col+=vec3(.75,.004,.002)*(.38+glow.x)*(.27+wetness*.73)*(lamp+.37*streak*wetness)*(.49+grit.r);
   }
-  if(r.y>c.w-.35)col+=vec3(.374,.504,.593)*soft((r.y-c.w-3.084)/6.)*soft((abs(r.x)-.71)*.827)*(.27+asphalt*.42);
+  if(r.y>c.w){
+   float ahead=r.y-c.w;
+   float beamWidth=.29+ahead*.15;
+   float pool=soft((abs(r.x)-c.z*.71)/beamWidth)*smoothstep(0.,1.6,ahead)*(1.-smoothstep(3.,15.,ahead));
+   col+=vec3(.48,.596,.72)*pool*(.29+asphalt*.42)*(1.-.91*day*(1.-t));
+  }
  }
  col*=sh*(1.-.64*smoothstep(7.927,8.504,curb));
  gl_FragColor=vec4(fogAt(dist,col),1.);
@@ -1918,6 +1926,8 @@ function weatherUniforms() {
     dusk: 0,
     clock: 0,
     beam: 0,
+    projector: V(),
+    beamTint: C(0xffffff),
     warning: 0,
     fade: 0.00385,
     lightning: 0,
@@ -2081,6 +2091,8 @@ function updateRoute(dt, reverse = false) {
   R.storm.value = storm;
   R.clock.value = raceTime;
   R.beam.value = car.hi ? 1 : 0;
+  R.projector.value.fromArray(model.pods[0]);
+  R.beamTint.value.copy(model.scatter.uniforms.tint.value);
   R.warning.value = car.brake;
   const delta = cam.position.clone().sub(pos);
   R.eye.value.set(car.x + delta.x * f.cos + delta.z * f.sin, s + delta.x * f.sin - delta.z * f.cos, delta.y, f.curve);
@@ -2159,7 +2171,7 @@ function updateRoute(dt, reverse = false) {
     }
   }
   model.m.paint.envMapIntensity = model.m.paint.userData.finishIntensity * (0.86 + 0.49 * spot);
-  model.m.glass.envMapIntensity = 0.88 + 0.27 * spot + 0.16 * wetness;
+  model.m.glass.envMapIntensity = 1.03 + 0.34 * lamps + 0.16 * wetness;
   film.uniforms.rain.value = rain * (0.69 + storm * 0.517);
   film.uniforms.hit.value = car.shock;
   film.uniforms.motion.value = ease(49.96, 97, car.u);

@@ -968,10 +968,10 @@ export const tints = [
 ];
 export const finishes = ['Metallic', 'Satin', 'Pearl', 'Gloss'];
 const coatings = [
-  { metalness: 0.71, roughness: 0.192, clearcoat: 1, clearcoatRoughness: 0.064, envMapIntensity: 1.43 },
-  { metalness: 0.62, roughness: 0.44, clearcoat: 1, clearcoatRoughness: 0.22, envMapIntensity: 1.19 },
-  { metalness: 0.48, roughness: 0.221, clearcoat: 1, clearcoatRoughness: 0.084, envMapIntensity: 1.63 },
-  { metalness: 0.285, roughness: 0.147, clearcoat: 1, clearcoatRoughness: 0.043, envMapIntensity: 1.48 },
+  { metalness: 0.58, roughness: 0.23, clearcoat: 1, clearcoatRoughness: 0.072, envMapIntensity: 1.64 },
+  { metalness: 0.46, roughness: 0.46, clearcoat: 1, clearcoatRoughness: 0.26, envMapIntensity: 1.32 },
+  { metalness: 0.39, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.09, envMapIntensity: 1.72 },
+  { metalness: 0.23, roughness: 0.165, clearcoat: 1, clearcoatRoughness: 0.055, envMapIntensity: 1.56 },
 ];
 export function applyFinish({ m, appearance }, c) {
   const i = c.id,
@@ -983,7 +983,9 @@ export function applyFinish({ m, appearance }, c) {
   m.alloy.color.set(rims[rim][1]);
   m.alloy.roughness = [0.373, 0.243, 0.295, 0.235, 0.144][rim];
   m.caliper.color.set(calipers[appearance.calipers[i]][1]);
-  m.glass.opacity = tints[appearance.tints[i]][2];
+  const [, tint, opacity] = tints[appearance.tints[i]];
+  m.glass.color.set(tint).multiplyScalar(0.105);
+  m.glass.opacity = opacity;
 }
 
 /* ── CAR ── */
@@ -1010,11 +1012,7 @@ export function carbon() {
 export function paintMaterial(color) {
   const mat = new T.MeshPhysicalMaterial({
     color,
-    metalness: 0.75,
-    roughness: 0.18,
-    clearcoat: 1,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.6,
+    ...coatings[0],
     side: T.DoubleSide,
   });
   mat.userData.wet = { value: 1 };
@@ -1033,25 +1031,42 @@ export function paintMaterial(color) {
         `#include <clearcoat_normal_fragment_maps>
    vec3 coord=localPaint*142.;
    float footprint=max(length(dFdx(coord)),length(dFdy(coord)));
-   float clarity=1.-smoothstep(.3,1.4,footprint);
-   // Fade each grain scale before it can shimmer under motion.
-   float grain=1.-smoothstep(.16,.68,footprint);
-   float speck=(flake(floor(coord*1.6))-.5)*grain;
-   vec3 id=floor(coord);vec3 cell=fract(coord)-.5;
-   float rnd=flake(id);
-   float drop=(1.-smoothstep(.075,.28,length(cell)))*step(.63,rnd)*dampCoat;
-   float sparkle=(rnd-.5)*clarity+speck;
-   float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
-   clearcoatNormal=normalize(clearcoatNormal+cell*drop*1.5*clarity);
-   normal=normalize(normal+vec3(sparkle*.054,-speck*.071,0.));
-   roughnessFactor=clamp(roughnessFactor-.092*sparkle,.08,1.);
-   diffuseColor.rgb*=1.+sparkle*.22-clarity*drop*.32;
-   diffuseColor.rgb+=vec3(.021,.029,.042)*grazing*grazing*metalnessFactor;`,
+   // Keep the clearcoat reflection on the panel normal, above the metallic flakes.
+   float grazing=1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.235,.32),.28*metalnessFactor*grazing*grazing);
+   if(footprint<1.4){
+     float clarity=1.-smoothstep(.3,1.4,footprint);
+     vec3 cell=fract(coord)-.5;
+     float rnd=flake(floor(coord));
+     float drop=(1.-smoothstep(.075,.28,length(cell)))*step(.63,rnd)*dampCoat*clarity;
+     float speck=(flake(floor(coord*1.6))-.5)*(1.-smoothstep(.16,.68,footprint));
+     float sparkle=((rnd-.5)*clarity+speck)*metalnessFactor;
+     clearcoatNormal=normalize(clearcoatNormal+cell*drop*1.15);
+     roughnessFactor=clamp(roughnessFactor-.12*sparkle,.09,1.);
+     diffuseColor.rgb*=1.+sparkle*.29-drop*.26;
+   }`,
       );
   };
   return mat;
 }
 const yellowLights = (c) => c.id === 3 || c.id === 4;
+// Diffuser ribs in lens space. Average to a continuous strip below pixel size.
+function ledLens(color, intensity) {
+  const lens = lit(color, intensity);
+  lens.onBeforeCompile = (s) => {
+    s.vertexShader = 'varying vec2 lensUV;\n' + s.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n lensUV=position.xy*vec2(53.,84.);',
+    );
+    s.fragmentShader = 'varying vec2 lensUV;\n' + s.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      vec2 ribs=abs(fract(lensUV)-.5);
+      vec2 fade=1.-smoothstep(vec2(.18),vec2(.7),fwidth(lensUV));
+      diffuseColor.rgb*=1.+dot(vec2(.075)-smoothstep(vec2(.34),vec2(.49),ribs)*.44,fade);`,
+    );
+  };
+  return lens;
+}
 function carMaterials(c) {
   const paint = paintMaterial(0xffffff);
   const cf = std(0xffffff, 0.27, 0.42, { map: carbon() });
@@ -1072,12 +1087,12 @@ function carMaterials(c) {
     seat: std(0x161a1f, 0.82, 0.04),
     glass: new T.MeshPhysicalMaterial({
       color: 0x0c1b27,
-      roughness: 0.078,
-      metalness: 0.12,
+      roughness: 0.105,
+      metalness: 0.06,
       ior: 1.52,
-      clearcoat: 0.91,
-      clearcoatRoughness: 0.045,
-      envMapIntensity: 1.21,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.064,
+      envMapIntensity: 1.35,
       transparent: true,
       opacity: 0.77,
       side: T.FrontSide,
@@ -1085,10 +1100,10 @@ function carMaterials(c) {
     }),
     redGlass: plastic(0x73000c, 0.105, 0.36, 1.38),
     blackGlass: plastic(0x091420, 0.085, 0.42, 1.25),
-    tail: lit(0xff1020, 3.5),
-    brake: lit(0x5b0105, 0.8),
-    drl: lit(yellowLights(c) ? 0xffc92c : 0xddf3ff, yellowLights(c) ? 3.65 : 3.25),
-    beam: lit(0xedf5ff, 2.8),
+    tail: ledLens(0xff1221, 2.8),
+    brake: ledLens(0x5b0105, 0.8),
+    drl: ledLens(yellowLights(c) ? 0xffc92c : 0xddf3ff, 3.65),
+    beam: ledLens(0xedf5ff, 2.8),
     blinker: [lit(0x47230b, 0.45), lit(0x47230b, 0.45)],
     calLight: lit(0xff4d13, 0.9),
   };
@@ -1765,9 +1780,12 @@ function greenhouse(p, m, G) {
     oval(mirror, m.piano, s * 0.19, 0.053, 0, 0.129, 0.071, 0.092, 22);
     oval(mirror, i === 3 || c.electric ? m.paint : m.cf, s * 0.195, 0.072, -0.009, 0.129, 0.057, 0.091, 22);
     const mirrorFace = group(mirror, s * 0.19, 0.058, 0.086);
-    mirrorFace.rotation.y = -s * 0.16;
-    oval(mirrorFace, m.piano, 0, 0, -0.007, 0.113, 0.055, 0.022);
-    oval(mirrorFace, m.chrome, 0, 0, 0.011, 0.1, 0.046, 0.009);
+    mirrorFace.rotation.y = -s * 0.21;
+    // A shallow convex face sits inside the rolled edge of the housing.
+    oval(mirrorFace, m.piano, 0, 0, -0.008, 0.116, 0.056, 0.02, 16);
+    oval(mirrorFace, m.chrome, 0, 0, 0.013, 0.106, 0.048, 0.004, 16);
+    const gasket = range(20, (j) => [0.109 * cos(j * TAU / 20), 0.051 * sin(j * TAU / 20), 0.013]);
+    pipe(mirrorFace, m.trim, gasket, 0.004, 20, true, 4);
     pipe(
       mirror,
       m.blinker[s === -1 ? 0 : 1],
@@ -1896,7 +1914,7 @@ function buildEnds(root, m, G) {
     wing = group(ends),
     pick = i === 1;
   let fascia;
-  const grille = std(0xffffff, 0.42, 0.66, {
+  const grille = std(0xffffff, 0.55, 0.39, {
     map: cached('meshgrille', () =>
       makeTex(
         256,
@@ -1904,27 +1922,28 @@ function buildEnds(root, m, G) {
         (p) => {
           p.fillStyle = '#030405';
           p.fillRect(0, 0, 256, 256);
-          p.lineWidth = 2.4;
-          for (let a = -2; a < 20; a++)
-            for (let b = -2; b < 20; b++) {
-              const y = b * 16;
-              const rim = p.createLinearGradient(0, y - 11, 0, y + 11);
-              rim.addColorStop(0, '#12171d');
-              rim.addColorStop(0.54, '#282d32');
-              rim.addColorStop(1, '#50565b');
-              p.strokeStyle = rim;
+          p.lineWidth = 2.15;
+          for (let b = -1; b <= 16; b++) {
+            const y = b * 16;
+            const rim = p.createLinearGradient(0, y - 11, 0, y + 11);
+            rim.addColorStop(0, '#17191c');
+            rim.addColorStop(0.64, '#343b41');
+            rim.addColorStop(1, '#798089');
+            p.strokeStyle = rim;
+            for (let a = -1; a <= 17; a++) {
               p.beginPath();
               for (let k = 0; k <= 6; k++)
                 p.lineTo(a * 16 + (b % 2) * 8 + 9.24 * sin((k * PI) / 3), y + 10.667 * cos((k * PI) / 3));
               p.stroke();
             }
+          }
         },
         true,
         true,
       ),
     ),
   });
-  grille.map.repeat.set(2.63, 2.63);
+  grille.map.repeat.set(2, 2);
   const pods = [],
     pipes = [];
   for (const end of [-1, 1]) {
@@ -1985,12 +2004,12 @@ function buildEnds(root, m, G) {
         // A rolled intake lip casts the dark reveal around the mesh.
         const cx = coords.reduce((sum, pt) => sum + pt[0], 0) / coords.length;
         const cy = coords.reduce((sum, pt) => sum + pt[1], 0) / coords.length;
-        const rim = coords.map(([x, y]) => [x + (x - cx) * 0.04, y + (y - cy) * 0.087]);
+        const rim = coords.map(([x, y]) => [x + (x - cx) * 0.036, y + (y - cy) * 0.104]);
         surface(fascia, m.trim, coords.length, 1, (u, v, j) => {
           const k = j % coords.length;
-          return at(lerp(coords[k][0], rim[k][0], v), lerp(coords[k][1], rim[k][1], v), d + 0.038 * v);
+          return at(lerp(coords[k][0], rim[k][0], v), lerp(coords[k][1], rim[k][1], v), d + 0.05 * v);
         });
-        string(m.piano, rim, d + 0.038, 0.0065, true);
+        string(m.piano, rim, d + 0.05, 0.005, true);
       }
       const o = panel(fascia, mat, coords, th, b);
       if (d < 0.09) refine(o, 0.159);
@@ -2393,7 +2412,7 @@ function buildEnds(root, m, G) {
                       [0.458, 0.25],
                     ],
             );
-            face(m.piano, coords, 0.036, 0.011, 0.023);
+            face(m.piano, coords, 0.029, 0.011, 0.023);
             string(m.paint, coords, 0.024, 0.014, true);
             const inner = coords.map(([x, y]) => [x * 0.848 + 0.104 * s, y * 0.807 + 0.065]);
             face(grille, inner, 0.056, 0.005);
@@ -2515,7 +2534,7 @@ function buildEnds(root, m, G) {
                     ];
           const full = opening.concat(opening.map(([x, y]) => [-x, y]).reverse());
           const depth = kage || sport ? 0.07 : 0.066;
-          face(m.void, full, depth, 0.012, 0.018);
+          face(m.void, full, depth - 0.012, 0.01, 0.012);
           face(
             grille,
             full.map(([x, y]) => [x * 0.93, (y - 0.31) * 0.86 + 0.31]),
@@ -2971,8 +2990,9 @@ function buildEnds(root, m, G) {
           0.004,
         );
         fin.rotation.y = -PI / 2;
-        fin.position.set(x, 0, z - 0.094);
-        beam(fascia, m.trim, [x, 0.118, z + 0.076], [x, 0.239, z + 0.155], 0.019, 0.009);
+        const inset = 0.094 + 0.026 * abs(k);
+        fin.position.set(x, 0, z - inset);
+        beam(fascia, m.steel, [x, 0.118, z + 0.17 - inset], [x, 0.239, z + 0.249 - inset], 0.016, 0.006);
       }
       for (let s of [-1, 1]) {
         const mir = (pts) => pts.map(([x, y]) => [x * s, y]);
@@ -3429,23 +3449,20 @@ function buildEnds(root, m, G) {
           const x = s * (c.id === 11 ? 0.088 : sport ? 0.619 : i >= 6 || c.id === 0 ? 0.632 : 0.521 + j * 0.159);
           const pt = at(x, 0.251, 0.069);
           const radial = kage ? 0.079 : rs ? 0.08 : 0.071;
-          if (sport || i === 3 || i === 8 || c.id === 0) {
-            const size = sport ? 0.145 : i === 3 ? 0.082 : 0.121,
-              sy = sport ? 0.073 : 0.052;
-            box(fascia, m.steel, ...pt, 2 * size, 2 * sy, 0.176, sy * 0.79, 2);
-            box(fascia, m.void, x, 0.252, pt[2] + 0.072, 2 * size - 0.022, 2 * sy - 0.022, 0.042, 0.02, 2);
-            box(fascia, m.steel, x, 0.251, pt[2] + 0.09, 0.008, 2 * sy - 0.015, 0.013);
-          } else {
-            // Open rolled tips, with the soot-darkened bore behind the rim.
-            surface(fascia, m.steel, 28, 1, (u, v) => [
-              x + radial * cos(TAU * u), 0.251 + radial * sin(TAU * u), pt[2] - 0.091 + v * 0.184,
-            ]);
-            surface(fascia, m.trim, 28, 1, (u, v) => [
-              x + (radial - 0.01) * cos(TAU * u), 0.251 + (radial - 0.01) * sin(TAU * u), pt[2] + 0.094 - v * 0.056,
-            ]);
-            cyl(fascia, m.void, x, 0.251, pt[2] + 0.038, radial - 0.008, 0.006, 'z', 30);
-            hoop(fascia, m.chrome, x, 0.251, pt[2] + 0.095, radial - 0.007, 0.006, 'z', 32);
-          }
+          // Roll the metal lip back into the bore on both round and rectangular tips.
+          const split = sport || i === 3 || i === 8 || c.id === 0;
+          const rx = !split ? radial : sport ? 0.145 : i === 3 ? 0.076 : 0.121;
+          const ry = !split ? radial : sport ? 0.073 : 0.052;
+          const tip = (u, inset, depth) => {
+            const a = cos(TAU * u), b = sin(TAU * u);
+            const scale = split ? 1 / sqrt(sqrt(a ** 4 + b ** 4)) : 1;
+            return [x + (rx - inset) * a * scale, pt[1] + (ry - inset) * b * scale, pt[2] + depth];
+          };
+          surface(fascia, m.steel, 24, 1, (u, v) => tip(u, 0, -0.09 + v * 0.18));
+          surface(fascia, split ? m.steel : m.chrome, 24, 2, (u, v) => tip(u, 0.009 * v, 0.09 + 0.006 * sin(PI * v)));
+          surface(fascia, m.trim, 24, 1, (u, v) => tip(u, 0.009 + 0.004 * v, 0.09 - v * 0.05));
+          panel(fascia, m.void, range(24, (k) => tip(k / 24, 0.013, 0)), 0.002, 0).position.z = pt[2] + 0.04;
+          if (split) box(fascia, m.steel, x, pt[1], pt[2] + 0.065, 0.007, 2 * ry - 0.017, 0.052);
           pipes.push([x, 0.251, pt[2] + 0.103]);
         }
       }
@@ -3742,28 +3759,52 @@ function wheelAssembly(c, m) {
   hoop(spin, m.rubber, 0, 0, 0.149, 0.273, 0.004, 'z', 52);
   hoop(spin, m.steel, 0, 0, 0.147, 0.248, 0.003, 'z', 56);
   cyl(spin, m.void, 0, 0, -0.037, 0.25, 0.178, 'z', 48);
-  const rotor = std(0x9da0a2, 0.36, 0.8, { roughnessMap: brushed, emissive: 0xff3207, emissiveIntensity: 0 });
+  // Bake the machined rings, drill holes and slots into the planar cap UVs.
+  const disc = cached('drilled-disc', () => makeTex(256, 256, (p) => {
+    p.translate(128, 128);
+    p.fillStyle = '#777b80';
+    p.fillRect(-128, -128, 256, 256);
+    for (let r = 72; r < 126; r++) {
+      const l = Math.round(191 + 12 * sin(2.31 * r) + 7 * cos(0.43 * r));
+      p.strokeStyle = `rgb(${l},${l + 3},${l + 6})`;
+      p.beginPath();
+      p.arc(0, 0, r, 0, TAU);
+      p.stroke();
+    }
+    for (let j = 0; j < 14; j++) {
+      p.rotate(TAU / 14);
+      p.strokeStyle = '#454950';
+      p.beginPath();
+      p.moveTo(84, -10);
+      p.lineTo(118, 7);
+      p.stroke();
+      p.fillStyle = '#18191d';
+      p.strokeStyle = '#e5e7e9';
+      for (let k = 0; k < 4; k++) {
+        p.beginPath();
+        p.arc(81 + 12 * k, 10 * k, 3.1, 0, TAU);
+        p.fill();
+        p.stroke();
+      }
+    }
+  }));
+  const rotor = std(0xffffff, 0.33, 0.72, { map: disc, emissive: 0xff3207, emissiveIntensity: 0 });
   cyl(spin, rotor, 0, 0, 0.064, 0.212, 0.031, 'z', 48);
   cyl(spin, m.steel, 0, 0, 0.084, 0.113, 0.023, 'z', 32);
   hoop(spin, m.trim, 0, 0, 0.082, 0.118, 0.005, 'z', 36);
   hoop(spin, m.chrome, 0, 0, 0.08, 0.209, 0.002, 'z', 48);
-  for (let j = 0; j < 14; j++) {
-    const t = (TAU * j) / 14;
-    const slot = group(spin);
-    slot.rotation.z = t;
-    for (let k = 0; k < 4; k++) cyl(slot, m.void, 0.135 + 0.02 * k, 0.015 * k, 0.0805, 0.0051, 0.0025, 'z', 6);
-    beam(slot, m.trim, [0.144, -0.017, 0.081], [0.199, 0.018, 0.081], 0.003, 0.002);
-  }
-  for (let j = 0; j < 4; j++) hoop(spin, m.steel, 0, 0, 0.08, 0.134 + j * 0.02, 0.00086, 'z', 36, TAU, 3);
   box(fixed, m.caliper, 0.167, 0, 0.073, 0.081, 0.22, 0.071, 0.029, 2);
-  box(fixed, m.caliper, 0.168, 0.018, 0.107, 0.058, 0.174, 0.017, 0.008);
+  box(fixed, m.caliper, 0.168, 0, 0.107, 0.068, 0.182, 0.017, 0.008);
   for (let j of [-1, 1]) cyl(fixed, m.caliper, 0.17, j * 0.036, 0.109, 0.024, 0.023, 'z', 12);
-  box(fixed, m.chrome, 0.164, -0.001, 0.125, 0.01, 0.072, 0.002);
+  for (const s of [-1, 1])
+    box(fixed, m.chrome, 0.165, s * 0.016, 0.124, 0.006, 0.036, 0.002).rotation.z = 0.42 * s;
   for (const s of [-1, 1]) {
     cyl(fixed, m.chrome, 0.17, s * 0.068, 0.116, 0.008, 0.006, 'z', 6);
     box(fixed, m.caliper, 0.181, s * 0.043, 0.119, 0.009, 0.068, 0.009);
   }
   const n = [5, 6, 7, 9, 5, 8, 7, 5, 8, 5, 5, 10, 7, 6, 5, 6, 9, 5, 10, 6][c.id];
+  // Fit each fork inside its angular sector so dense designs leave the disc visible.
+  const fan = min(1, 1.85 * sin(PI / n));
   const twist = [
     0.012, -0.019, 0.009, 0.018, 0.0, 0.023, -0.009, 0.022, 0.023, -0.025, 0.027, 0.018, 0.011, -0.018, -0.028, 0.016,
     0.027, -0.012, -0.024, 0.005,
@@ -3794,7 +3835,7 @@ function wheelAssembly(c, m) {
       );
       warp(sp, (x, y, a) => [
         x,
-        y * (double ? k : 0.82) + (double ? k * 0.012 : 0) + (twist * x) / 0.23,
+        (double ? k * (0.76 * y + 0.017) * fan : y * 0.82) + (twist * x) / 0.23,
         0.116 + 0.032 * ease(0.06, 0.218, x) - 0.022 * ease(0.21, 0.248, x) + y * 0.09 + a,
       ]);
       if (double && ![0, 2, 6, 12, 14, 17].includes(c.id)) {
@@ -3811,7 +3852,7 @@ function wheelAssembly(c, m) {
           0.011,
           0.002,
         );
-        warp(sub, (x, y, a) => [x, k * y + (twist * x) / 0.23, 0.124 + 0.019 * sin((x * PI) / 0.247) + a]);
+        warp(sub, (x, y, a) => [x, k * y * fan + (twist * x) / 0.23, 0.124 + 0.019 * sin((x * PI) / 0.247) + a]);
       }
       if (c.style === 5)
         pipe(
@@ -3841,7 +3882,7 @@ function wheelAssembly(c, m) {
     box(spin, m.chrome, 0.008 * side, 0, 0.155, 0.006, 0.028, 0.003).rotation.z = -0.6 * side;
   for (let j = 0; j < 48; j++) {
     let a = (j * TAU) / 48;
-    const slot = box(spin, m.void, 0.352 * cos(a), 0.352 * sin(a), 0.098, 0.013, 0.006, 0.065);
+    const slot = box(spin, m.void, 0.355 * cos(a), 0.355 * sin(a), 0.088, 0.007, 0.006, 0.056);
     slot.rotation.order = 'ZXY';
     slot.rotation.z = a;
     slot.rotation.x = 0.429;
@@ -3990,29 +4031,32 @@ export function buildCar(c, appearance) {
       hubRoot.add(copy, tire);
       wheels.push({ hub: hubRoot, copy, tire, spin: copy.children[1], s, front: ax === G.front });
     }
-  // Feather the lamp shafts at both ends. Depth testing clips them at the road.
+  // Use a tapered sheet per lens. Interpolate lateral distance in metres so the
+  // feathered edges stay smooth even when looking straight into a headlight.
   const shafts = group(body);
   const scatter = shader(vWorld, `
     varying vec2 tx;
     uniform float power;
     uniform vec3 tint;
     void main(){
-      float falloff=smoothstep(0.,.035,tx.y)*pow(1.-tx.y,2.4);
-      gl_FragColor=vec4(tint,falloff*power);
+      float fade=smoothstep(0.,.018,tx.y)*(1.-tx.y)*(1.-tx.y);
+      float cone=1.-smoothstep(0.,.085+2.15*tx.y,abs(tx.x));
+      gl_FragColor=vec4(tint,fade*power*cone);
     }`, { power: 0, tint: C(yellowLights(c) ? 0xffd571 : 0xc5e3ff) },
-    { transparent: true, depthWrite: false, side: T.BackSide, blending: T.AdditiveBlending });
+    { transparent: true, depthWrite: false, side: T.FrontSide, blending: T.AdditiveBlending });
+  const spread = (u, v) => (2 * u - 1) * (0.085 + 2.15 * v);
   for (const side of [-1, 1]) {
     const [x, y, z] = pods.find(p => p[0] * side > 0) || [side * G.w * 0.68, 0.65, -G.l];
-    surface(shafts, scatter, 20, 1, (u, v) => [
-      x + cos(u * TAU) * (0.085 + 1.85 * v),
-      y - v * 0.56 + sin(u * TAU) * (0.045 + 0.51 * v),
-      z - 0.09 - 14 * v,
-    ]);
+    surface(shafts, scatter, 1, 1, (u, v) => [
+      x + side * 0.31 * v + spread(u, v),
+      y * (1 - v) + 0.018,
+      z - 0.09 - 16 * v,
+    ], (u, v) => [spread(u, v), v]);
   }
-  const glows = pods.map((pt) => halo(body, ...pt, 0.86, 0.41, yellowLights(c) ? 0xffc238 : 0xc9e5ff, 0.26));
+  const glows = pods.map((pt) => halo(body, ...pt, 1.06, 0.35, yellowLights(c) ? 0xffc238 : 0xc9e5ff, 0.26));
   const rearY = van ? 1.135 : c.electric ? 0.91 : G.top(G.l) - 0.191;
   const rears = [-1, 1].map((s) =>
-    halo(body, s * (van ? 0.847 : 0.626), rearY, G.l + 0.061, 0.84, 0.37, 0xff1012, 0.29),
+    halo(body, s * (van ? 0.847 : 0.626), rearY, G.l + 0.061, van ? 0.32 : 0.95, van ? 0.74 : 0.25, 0xff1012, 0.29),
   );
   const exhaust = group(body);
   const hot = shader(
@@ -4047,14 +4091,14 @@ export function buildCar(c, appearance) {
   );
   guardCarLighting(root);
   function signals(braking, blink, beam, heat, flame, wet, time, garage = false) {
-    m.tail.color.copy(C(0xff0819, braking ? 12 : 3.3));
-    m.brake.color.copy(C(0xff1423, braking ? 10.2 : 0.15));
-    m.beam.color.copy(C(0xe0f3ff, beam ? 17 : garage ? 1.55 : 4.6));
+    m.tail.color.set(0xff0c1b).multiplyScalar(braking ? 9.4 : 2.65);
+    m.brake.color.set(0xff1923).multiplyScalar(braking ? 14.2 : 0.13);
+    m.beam.color.set(yellowLights(c) ? 0xffdc83 : 0xe0f3ff).multiplyScalar(beam ? 14 : garage ? 1.65 : 5.8);
     const on = blink && time % 0.736 < 0.37;
     for (let j = 0; j < 2; j++) {
-      m.blinker[j].color.copy(C(on ? 0xff8b09 : 0x2b1b13, on ? 5.8 : 0.8));
-      glows[j].material.opacity = beam ? 0.88 : garage ? 0.3 : 0.48;
-      rears[j].material.opacity = braking ? 0.84 : 0.36;
+      m.blinker[j].color.set(on ? 0xff8b09 : 0x2b1b13).multiplyScalar(on ? 5.8 : 0.8);
+      glows[j].material.opacity = beam ? 0.83 : garage ? 0.26 : 0.46;
+      rears[j].material.opacity = braking ? 0.91 : 0.28;
     }
     rotor.emissiveIntensity = heat * 2.85;
     m.paint.userData.wet.value = wet;
