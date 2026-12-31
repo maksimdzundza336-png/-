@@ -3930,6 +3930,29 @@ function contactShadow(root, { c, w, rs, front, back }) {
   return o;
 }
 
+// A single invalid HDR fragment can spread across a whole rectangle in the
+// bloom mip chain. Keep the surface colour and alpha when lighting fails.
+export function guardCarLighting(root) {
+  const materials = new Set();
+  root.traverse(({ material }) => {
+    if (material?.isMeshStandardMaterial) materials.add(material);
+  });
+  for (const material of materials) {
+    const compile = material.onBeforeCompile;
+    const key = material.customProgramCacheKey();
+    material.customProgramCacheKey = () => key + ':finite-car';
+    material.onBeforeCompile = function (shader, renderer) {
+      compile.call(this, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+        if (any(isnan(gl_FragColor.rgb)) || any(isinf(gl_FragColor.rgb))) gl_FragColor.rgb = diffuse;
+        gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0., 1024.);`,
+      );
+    };
+  }
+}
+
 export function buildCar(c, appearance) {
   const root = group(),
     body = group(root),
@@ -4022,6 +4045,7 @@ export function buildCar(c, appearance) {
     ],
     0.009,
   );
+  guardCarLighting(root);
   function signals(braking, blink, beam, heat, flame, wet, time, garage = false) {
     m.tail.color.copy(C(0xff0819, braking ? 12 : 3.3));
     m.brake.color.copy(C(0xff1423, braking ? 10.2 : 0.15));

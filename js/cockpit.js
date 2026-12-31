@@ -38,7 +38,7 @@ import {
   surface,
   textCenter,
 } from './core.js';
-import { carbon } from './cars.js';
+import { carbon, guardCarLighting } from './cars.js';
 import { prefs, config, routes, tcModes } from './career.js';
 import { routeAt } from './road.js';
 import { hasTouch } from './ui.js';
@@ -643,6 +643,7 @@ export function makeInterior() {
   const display = sheet(mirror, lit(0xd0dced, 0.941, { map: glass.texture }), 0, 0.0015, 0.0054, 0.341, 0.0815);
   display.scale.x = -1;
   box(mirror, lit(0x42cd91), 0, -0.0447, 0.006, 0.0061, 0.00162, 0.003);
+  guardCarLighting(root);
   root.visible = false;
   return {
     root,
